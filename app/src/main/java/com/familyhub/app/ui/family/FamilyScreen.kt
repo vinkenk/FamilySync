@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ContentCopy
@@ -28,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,26 +48,25 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.familyhub.app.data.Family
 import com.familyhub.app.data.Emojis
+import com.familyhub.app.data.Family
 import com.familyhub.app.data.Member
 import com.familyhub.app.data.Reward
 import com.familyhub.app.data.Role
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.notifications.NotificationSetup
+import com.familyhub.app.security.AppLock
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.EmojiPicker
 import com.familyhub.app.ui.components.Labeled
 import com.familyhub.app.ui.components.RolePicker
-import com.familyhub.app.ui.components.StarPill
 import com.familyhub.app.ui.components.ScreenScaffold
+import com.familyhub.app.ui.components.StarPill
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -223,6 +225,7 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                     }
                 }
             }
+            item { QuickUnlockCard() }
             item {
                 OutlinedButton(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     Text("Leave family")
@@ -299,5 +302,52 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
             confirmButton = { TextButton(onClick = { vm.leave(profile.uid); confirmLeave = false }) { Text("Leave") } },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Turn face / fingerprint unlock on or off for this phone. */
+@Composable
+private fun QuickUnlockCard() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(AppLock.isEnabled(context)) }
+    val availability = remember { AppLock.availability(context) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🙂👆", style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text("Face & fingerprint unlock", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        error != null -> error!!
+                        availability == AppLock.Availability.NOT_ENROLLED ->
+                            "Set up a face, fingerprint or screen lock in your phone's settings first"
+                        availability == AppLock.Availability.UNAVAILABLE ->
+                            "This phone can't do face or fingerprint unlock"
+                        else -> "Open the app with a glance or a touch"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = enabled,
+                enabled = enabled || availability == AppLock.Availability.READY,
+                onCheckedChange = { on ->
+                    error = null
+                    // Check it's really you before turning it on or off.
+                    AppLock.prompt(
+                        context,
+                        if (on) "Turn on quick unlock" else "Turn off quick unlock",
+                        onSuccess = {
+                            AppLock.setEnabled(context, on)
+                            AppLock.markOffered(context)
+                            enabled = on
+                        },
+                        onError = { error = it },
+                    )
+                },
+            )
+        }
     }
 }

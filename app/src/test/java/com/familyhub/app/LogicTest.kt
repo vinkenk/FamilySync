@@ -117,4 +117,11 @@ class LogicTest {
         assertFalse(isOnlyEmoji("!"))
         assertFalse(isOnlyEmoji(""))
     }
+
+    @Test fun app_locks_again_only_after_a_minute_away() {
+        val away = 1_000_000L
+        assertFalse(com.familyhub.app.security.AppLock.shouldRelock(away, away + 30_000))
+        assertTrue(com.familyhub.app.security.AppLock.shouldRelock(away, away + 60_000))
+        assertTrue(com.familyhub.app.security.AppLock.shouldRelock(away, away + 3_600_000))
+    }
 }

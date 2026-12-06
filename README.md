@@ -18,6 +18,9 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
 - **Notifications**: event reminders (10 min to 1 day before), a morning summary of your day, and
   family alerts for new messages, events, list items and to-dos assigned to you. Each person chooses
   which they get (Family tab → Notifications) and can hide details on the lock screen.
+- **Face & fingerprint unlock** 🙂👆: sign in once with email and password, then open the app with your face
+  or fingerprint (the phone's PIN works as a backup). Turn it on or off under Family. The app locks again after
+  a minute in the background.
 - **Member profiles**: names, roles (parent / child / other), coloured avatars and an invite code for adding people.
 
 Built with Kotlin, Jetpack Compose (Material 3) and Firebase (Authentication + Cloud Firestore), so every
