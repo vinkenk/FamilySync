@@ -80,7 +80,7 @@ class AuthViewModel : ViewModel() {
     private fun validate(): String? = when {
         isSignUp && name.isBlank() -> "Please enter your name."
         !email.contains('@') -> "Please enter a valid email."
-        password.length < 6 -> "Password must be at least 6 characters."
+        password.length < 8 -> "Password must be at least 8 characters."
         else -> null
     }
 

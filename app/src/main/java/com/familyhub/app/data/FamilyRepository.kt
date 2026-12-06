@@ -77,7 +77,7 @@ class FamilyRepository {
             put("p_my_name", myName.trim())
             put("p_role", role.name)
             put("p_emoji", emoji)
-        })
+        }).decodeAsOrNull<String>() ?: error("No family found for code ${code.trim().uppercase()}")
     }
 
     suspend fun updateMyProfile(fid: String, uid: String, name: String, role: Role, emoji: String) = friendly {

@@ -78,7 +78,8 @@ class SharedEventsRepository {
 
     /** Adds [family] to the event with this invite code and returns its id. */
     suspend fun join(code: String, family: Family): String = friendly {
-        db.postgrest.rpc("join_shared_event", buildJsonObject { put("p_code", code.trim().uppercase()) }).decodeAs<String>()
+        db.postgrest.rpc("join_shared_event", buildJsonObject { put("p_code", code.trim().uppercase()) }).decodeAsOrNull<String>()
+            ?: error("No shared plan found for code ${code.trim().uppercase()}")
     }
 
     /** Takes [fid] out of the event; it disappears from that family's calendar. */

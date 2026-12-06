@@ -1,0 +1,7 @@
+# Secret scan settings (used by the "Secret scan" job in CI).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Third-party library files committed once by mistake (they only hold example keys)"
+paths = ['''tests/rules/node_modules/''']

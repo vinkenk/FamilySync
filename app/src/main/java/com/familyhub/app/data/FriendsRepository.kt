@@ -73,7 +73,8 @@ class FriendsRepository {
     /** Link with the family whose friend code this is. Returns their name. */
     suspend fun link(code: String, family: Family): String = friendly {
         require(code.isNotBlank()) { "Type the other family's friend code" }
-        db.postgrest.rpc("link_friend", buildJsonObject { put("p_code", code.trim().uppercase()) }).decodeAs<String>()
+        db.postgrest.rpc("link_friend", buildJsonObject { put("p_code", code.trim().uppercase()) }).decodeAsOrNull<String>()
+            ?: error("No family has that friend code")
     }
 
     /** Stop being friends: neither family sees the other's events any more. */

@@ -137,6 +137,8 @@ Row level security lets only a family's members read or write its data. Anything
 checks — joining with a code, ticking off a to-do for stars, buying a reward, linking a friend family —
 goes through a database function in `schema.sql`, so a modified app can't skip the rules. For events
 marked 👀 *Away*, `friend_events()` returns only the dates, never the title or notes.
+Invite, shared-plan and friend codes are made from a secure random source, and each person gets
+10 wrong codes an hour, so codes can't be found by guessing.
 
 To run the database tests you need Postgres 16 and Node 20:
 

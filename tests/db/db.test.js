@@ -109,7 +109,7 @@ test("people read and change only their own profile", async () => {
 });
 
 test("joining a family needs its invite code", async () => {
-  await denied(as("eve", "select join_family('WRONG1','Eve','CHILD','')"));
+  assert.equal((await rows("eve", "select join_family('WRONG1','Eve','CHILD','') as id"))[0].id, null);
   await denied(as("eve", "insert into members (family_id, user_id, name) values ($1,$2,'Eve')", [GARCIA, U.eve]));
   await as("eve", "select join_family(' gar123 ','Eve','CHILD','🐼')");
   assert.equal(await count("eve", "select * from events"), 1);
@@ -186,7 +186,7 @@ test("a shared plan is visible only to families taking part", async () => {
 });
 
 test("another family joins a shared plan with its code", async () => {
-  await denied(as("bob", "select join_shared_event('NOPE00')"));
+  assert.equal((await rows("bob", "select join_shared_event('NOPE00') as id"))[0].id, null);
   assert.equal((await rows("bob", "select join_shared_event('stay99') as id"))[0].id, STAY);
   assert.equal(await count("bob", "select * from shared_events"), 1);
   assert.equal(await count("bob", "select * from shared_items"), 1);
@@ -249,8 +249,9 @@ test("a parent links families with the other family's friend code", async () => 
 });
 
 test("linking needs a real friend code from another family, and a parent", async () => {
-  await denied(as("bob", "select link_friend('NOPE00')"));
-  await denied(as("bob", "select link_friend('GAR123')")); // a family invite code isn't a friend code
+  const none = async (code) => (await rows("bob", "select link_friend($1) as name", [code]))[0].name;
+  assert.equal(await none("NOPE00"), null);
+  assert.equal(await none("GAR123"), null); // a family invite code isn't a friend code
   await denied(as("bob", "select link_friend('FRSMI2')")); // your own code
   await denied(as("sam", "select link_friend('FRSMI2')")); // Sam is a child
   await denied(as("eve", "select link_friend('FRGAR1')")); // not in a family
@@ -288,4 +289,26 @@ test("only a parent unlinks, and then nothing more is shared", async () => {
   await as("bob", "select unlink_friend($1)", [GARCIA]);
   assert.equal(await count("bob", "select * from friend_events(0, 1000)"), 0);
   assert.equal(await count("ana", "select * from friendships"), 0);
+});
+
+test("codes can't be found by guessing: 10 wrong tries an hour, then locked", async () => {
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await rows("eve", "select join_family($1,'Eve','CHILD','') as id", ["BAD" + i]))[0].id, null);
+  }
+  // Even the right code is refused now, so guessing on is pointless.
+  await assert.rejects(as("eve", "select join_family('GAR123','Eve','CHILD','')"), /Too many wrong codes/);
+  await assert.rejects(as("eve", "select join_shared_event('STAY99')"));
+  // Wrong guesses by one person don't lock out anyone else.
+  await as("jo", "select join_shared_event('STAY99')");
+  // Nobody can see, clear or add to the count themselves.
+  await denied(as("eve", "select * from code_attempts"));
+  await denied(as("eve", "delete from code_attempts"));
+  await denied(as("eve", "select wrong_code($1)", [U.bob]));
+  await denied(as("eve", "select check_code_tries($1)", [U.eve]));
+});
+
+test("new codes are random and use only easy-to-read letters", async () => {
+  const codes = (await db.query("select new_code() as c from generate_series(1, 200)")).rows.map((r) => r.c);
+  for (const c of codes) assert.match(c, /^[A-HJ-KM-NP-Z2-9]{6}$/);
+  assert.ok(new Set(codes).size > 195);
 });
