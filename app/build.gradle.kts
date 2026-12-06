@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -9,7 +11,7 @@ plugins {
 // supabase.url=... and supabase.anonKey=..., or set SUPABASE_URL / SUPABASE_ANON_KEY
 // (that's how GitHub Actions gets them, from repository secrets). The anon key is
 // meant to be in apps: the database's security policies are what protect the data.
-val localProps = java.util.Properties().apply {
+val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
