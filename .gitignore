@@ -10,3 +10,6 @@ build/
 .kotlin/
 # Firebase config is per-project: each developer downloads their own
 app/google-services.json
+
+node_modules/
+tests/rules/
