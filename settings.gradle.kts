@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FamilyHubAI"
+rootProject.name = "FamilySync"
 include(":app")

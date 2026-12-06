@@ -106,7 +106,7 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(48.dp))
-        Text("FamilyHub", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Text("FamilySync", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
         Text(
             "Calendar, lists and chat for your whole family",
             style = MaterialTheme.typography.bodyLarge,

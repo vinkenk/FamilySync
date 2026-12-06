@@ -104,7 +104,7 @@ fun FamilyScreen(profile: UserProfile, family: Family) {
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
-                            "Family members install FamilyHub, choose Join, and enter this code.",
+                            "Family members install FamilySync, choose Join, and enter this code.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row {
@@ -118,7 +118,7 @@ fun FamilyScreen(profile: UserProfile, family: Family) {
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "Join our family \"${family.name}\" on FamilyHub with invite code ${family.inviteCode}",
+                                        "Join our family \"${family.name}\" on FamilySync with invite code ${family.inviteCode}",
                                     )
                                 }
                                 context.startActivity(Intent.createChooser(send, "Share invite code"))

@@ -1,4 +1,4 @@
-# FamilyHub
+# FamilySync
 
 An Android app that keeps a family organised in one place:
 
