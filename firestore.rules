@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// FamilyHub security rules. Deploy with: firebase deploy --only firestore:rules
+// (or paste into Firebase console > Firestore Database > Rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMember(fid) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid));
+    }
+
+    // Each person's own profile.
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Invite codes: readable one at a time by someone who knows the code, never listed.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() &&
+        getAfter(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.ownerId == request.auth.uid;
+    }
+
+    match /families/{fid} {
+      allow read: if isMember(fid);
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      // Members may rename the family but not change its owner or invite code.
+      allow update: if isMember(fid) &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.inviteCode == resource.data.inviteCode;
+
+      // People can only add, edit or remove themselves. Joining needs the
+      // family's invite code, unless you're the owner creating the family.
+      match /members/{uid} {
+        allow read: if isMember(fid);
+        allow create: if signedIn() && request.auth.uid == uid && (
+          getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerId == request.auth.uid ||
+          get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.familyId == fid
+        );
+        allow update, delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      // Calendar events, lists (and their items) and chat messages: any member.
+      match /{collection}/{document=**} {
+        allow read, write: if collection != 'members' && isMember(fid);
+      }
+    }
+  }
+}

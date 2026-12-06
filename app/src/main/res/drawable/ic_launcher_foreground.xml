@@ -1,0 +1,13 @@
+<!-- A simple house with a heart: FamilyHub's launcher icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 L78,50 L72,50 L72,76 L36,76 L36,50 L30,50 Z" />
+    <path
+        android:fillColor="#FF7043"
+        android:pathData="M54,70 C54,70 44,63 44,56.5 C44,53.5 46.3,51.5 49,51.5 C51,51.5 52.8,52.7 54,54.5 C55.2,52.7 57,51.5 59,51.5 C61.7,51.5 64,53.5 64,56.5 C64,63 54,70 54,70 Z" />
+</vector>
