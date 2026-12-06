@@ -18,14 +18,12 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
 
-      # Uses your real Firebase config if you add it as the GOOGLE_SERVICES_JSON
-      # repository secret, so the APK below works on phones.
-      - name: Firebase config
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: .github/scripts/firebase-config.sh
-
+      # Add SUPABASE_URL and SUPABASE_ANON_KEY as repository secrets so the
+      # APK below talks to your Supabase project. Without them it still builds.
       - name: Build debug APK and run unit tests
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
       - uses: actions/upload-artifact@v4
@@ -50,8 +48,6 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Firebase config
-        run: .github/scripts/firebase-config.sh
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -70,37 +66,32 @@ jobs:
           name: ui-test-report
           path: app/build/reports/androidTests/
 
-  rules-tests:
-    name: Security-rules tests (Firestore emulator)
+  db-tests:
+    name: Database security tests (Postgres)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: familysync
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/familysync
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Load schema
+        run: supabase/tests/reset.sh "$DATABASE_URL"
       - name: Install
-        working-directory: tests/rules
+        working-directory: tests/db
         run: npm ci --no-audit --no-fund
-      - name: Run rules tests
-        working-directory: tests/rules
-        run: npm run test:emulator
-
-  functions:
-    name: Cloud Functions
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: functions
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm install --no-audit --no-fund
-      - name: Load functions
-        run: GCLOUD_PROJECT=ci node -e "console.log(Object.keys(require('./index.js')))"
+      - name: Run database tests
+        working-directory: tests/db
+        run: npm test

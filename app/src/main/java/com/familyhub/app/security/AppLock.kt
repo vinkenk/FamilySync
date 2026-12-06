@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Face / fingerprint unlock. The first sign-in on a phone uses email and
- * password; after that Firebase keeps you signed in and this lock asks for
+ * password; after that Supabase keeps you signed in and this lock asks for
  * your face, fingerprint (or the phone's PIN as a backup) when the app opens.
  *
  * BIOMETRIC_WEAK is used because most phones' face unlock is in that class;

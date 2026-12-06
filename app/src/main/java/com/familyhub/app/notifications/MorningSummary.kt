@@ -9,7 +9,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.familyhub.app.data.ServiceLocator
-import com.google.firebase.auth.FirebaseAuth
+import com.familyhub.app.data.currentFamilyId
+import com.familyhub.app.data.currentUserId
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -51,7 +52,7 @@ object MorningSummary {
 class MorningSummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!NotificationPrefs(applicationContext).summaryEnabled) return Result.success()
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
+        val uid = currentUserId() ?: return Result.success()
         val fid = currentFamilyId() ?: return Result.success()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()

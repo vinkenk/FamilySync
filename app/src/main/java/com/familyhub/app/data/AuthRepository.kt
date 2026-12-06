@@ -1,41 +1,70 @@
 package com.familyhub.app.data
 
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.UserProfileChangeRequest
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.channels.awaitClose
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.auth.user.UserInfo
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.transform
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
-class AuthRepository(
-    private val auth: FirebaseAuth,
-    private val db: FirebaseFirestore,
-) {
-    fun authState(): Flow<FirebaseUser?> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser) }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
+/** The signed-in account. */
+data class AuthUser(val uid: String, val email: String?, val displayName: String?)
+
+/** Thrown after sign-up when Supabase wants the email address confirmed first. */
+class ConfirmEmailException(email: String) :
+    Exception("Almost done! We sent a link to $email. Open it, then sign in here.")
+
+class AuthRepository {
+    private val auth get() = Supa.client.auth
+
+    /** The signed-in person, or null when signed out. Waits while the saved session loads. */
+    fun authState(): Flow<AuthUser?> {
+        if (!Supa.isConfigured) return flowOf(null)
+        return auth.sessionStatus.transform { status ->
+            when (status) {
+                is SessionStatus.Authenticated -> emit(status.session.user?.toAuthUser())
+                is SessionStatus.NotAuthenticated -> emit(null)
+                // Offline and the token couldn't be refreshed: still the same person.
+                is SessionStatus.RefreshFailure -> emit(auth.currentUserOrNull()?.toAuthUser())
+                is SessionStatus.Initializing -> Unit
+            }
+        }.distinctUntilChanged()
     }
 
-    suspend fun signIn(email: String, password: String) {
-        auth.signInWithEmailAndPassword(email.trim(), password).await()
+    private fun UserInfo.toAuthUser() = AuthUser(
+        uid = id,
+        email = email,
+        displayName = userMetadata?.get("name")?.jsonPrimitive?.contentOrNull,
+    )
+
+    suspend fun signIn(email: String, password: String) = friendly {
+        auth.signInWith(Email) {
+            this.email = email.trim()
+            this.password = password
+        }
     }
 
-    suspend fun signUp(name: String, email: String, password: String) {
-        val user = auth.createUserWithEmailAndPassword(email.trim(), password).await().user
-            ?: error("Sign-up did not return a user")
-        user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name).build()).await()
-        db.collection("users").document(user.uid)
-            .set(mapOf("name" to name, "email" to email.trim()), SetOptions.merge())
-            .await()
+    /** Creates the account; throws [ConfirmEmailException] if the email must be confirmed first. */
+    suspend fun signUp(name: String, email: String, password: String) = friendly {
+        auth.signUpWith(Email) {
+            this.email = email.trim()
+            this.password = password
+            data = buildJsonObject { put("name", name.trim()) }
+        }
+        if (auth.currentSessionOrNull() == null) throw ConfirmEmailException(email.trim())
     }
 
-    suspend fun sendPasswordReset(email: String) {
-        auth.sendPasswordResetEmail(email.trim()).await()
+    suspend fun sendPasswordReset(email: String) = friendly {
+        auth.resetPasswordForEmail(email.trim())
     }
 
-    fun signOut() = auth.signOut()
+    suspend fun signOut() {
+        runCatching { auth.signOut() }
+    }
 }

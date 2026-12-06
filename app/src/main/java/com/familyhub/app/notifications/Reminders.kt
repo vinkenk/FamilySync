@@ -14,9 +14,7 @@ import androidx.work.workDataOf
 import com.familyhub.app.data.FamilyEvent
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.ui.shared.asFamilyEvent
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.tasks.await
+import com.familyhub.app.data.currentFamilyId
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -123,10 +121,3 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 }
 
-/** The signed-in person's family, read directly for background work. */
-internal suspend fun currentFamilyId(): String? {
-    val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return null
-    return runCatching {
-        FirebaseFirestore.getInstance().collection("users").document(uid).get().await().getString("familyId")
-    }.getOrNull()
-}

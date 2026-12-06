@@ -1,39 +1,59 @@
 package com.familyhub.app.data
 
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
- * Plans shared between families (staycations, parties, trips).
- *
- * sharedEvents/{id}            the event, with familyIds of every family taking part
- *   attendees/{uid}            who's going, set by members of each person's own family
- *   items/{itemId}             shared packing / to-do list
- *   messages/{messageId}       chat for all the families
- * sharedEventInvites/{code}    eventId, so another family can join with the code
- *
- * The security rules only let families listed in familyIds see any of it.
+ * Plans shared between families (staycations, parties, trips). Only families
+ * taking part can see a plan or anything in it; joining needs its invite code.
  */
-class SharedEventsRepository(private val db: FirebaseFirestore) {
+class SharedEventsRepository {
+    private val db get() = Supa.client
 
-    private val events get() = db.collection("sharedEvents")
-    private fun event(id: String) = events.document(id)
-    private fun invites() = db.collection("sharedEventInvites")
+    private suspend fun load(eventIds: List<String>): List<SharedEvent> {
+        if (eventIds.isEmpty()) return emptyList()
+        val families = db.from("shared_event_families").select { filter { isIn("event_id", eventIds) } }
+            .decodeList<SharedFamilyRow>().groupBy { it.eventId }
+        return db.from("shared_events").select { filter { isIn("id", eventIds) } }
+            .decodeList<SharedEventRow>()
+            .map { r ->
+                val taking = families[r.id].orEmpty()
+                SharedEvent(
+                    id = r.id,
+                    title = r.title,
+                    emoji = r.emoji.ifEmpty { "🏖️" },
+                    notes = r.notes,
+                    startMillis = r.startMillis,
+                    endMillis = maxOf(r.endMillis, r.startMillis),
+                    allDay = r.allDay,
+                    inviteCode = r.inviteCode,
+                    familyIds = taking.map { it.familyId },
+                    familyNames = taking.associate { it.familyId to it.familyName },
+                    createdByFamily = r.createdByFamily,
+                    createdByName = r.createdByName,
+                )
+            }
+            .sortedBy { it.startMillis }
+    }
+
+    private suspend fun idsFor(fid: String): List<String> =
+        db.from("shared_event_families").select { filter { eq("family_id", fid) } }
+            .decodeList<SharedFamilyRow>().map { it.eventId }
 
     /** Every shared event [fid] takes part in, soonest first. */
     fun observeForFamily(fid: String): Flow<List<SharedEvent>> =
-        events.whereArrayContains("familyIds", fid).observe(::toEvent).map { list -> list.sortedBy { it.startMillis } }
+        live(Watch("shared_event_families"), Watch("shared_events")) { load(idsFor(fid)) }
 
-    fun observe(id: String): Flow<SharedEvent?> = event(id).observe(::toEvent)
+    fun observe(id: String): Flow<SharedEvent?> =
+        live(Watch("shared_events", "id", id), Watch("shared_event_families", "event_id", id)) { load(listOf(id)).firstOrNull() }
 
     /** One-off read, for background reminders. */
-    suspend fun getForFamily(fid: String): List<SharedEvent> =
-        events.whereArrayContains("familyIds", fid).get().await().documents.mapNotNull(::toEvent)
+    suspend fun getForFamily(fid: String): List<SharedEvent> = load(idsFor(fid))
 
     /** Creates a shared event for [family] and returns its id. */
     suspend fun create(
@@ -45,201 +65,133 @@ class SharedEventsRepository(private val db: FirebaseFirestore) {
         startMillis: Long,
         endMillis: Long,
         allDay: Boolean,
-    ): String {
-        val ref = events.document()
-        val code = FamilyRepository.newInviteCode()
-        db.batch()
-            .set(
-                ref,
-                mapOf(
-                    "title" to title.trim(),
-                    "emoji" to emoji,
-                    "notes" to notes.trim(),
-                    "startMillis" to startMillis,
-                    "endMillis" to maxOf(endMillis, startMillis),
-                    "allDay" to allDay,
-                    "inviteCode" to code,
-                    "familyIds" to listOf(family.id),
-                    "families" to mapOf(family.id to family.name),
-                    "createdByFamily" to family.id,
-                    "createdBy" to me.uid,
-                    "createdByName" to me.name,
-                    "createdAt" to System.currentTimeMillis(),
-                ),
-            )
-            .set(invites().document(code), mapOf("eventId" to ref.id))
-            .commit()
-            .await()
-        return ref.id
+    ): String = friendly {
+        db.postgrest.rpc("create_shared_event", buildJsonObject {
+            put("p_title", title.trim())
+            put("p_emoji", emoji)
+            put("p_notes", notes.trim())
+            put("p_start", startMillis)
+            put("p_end", endMillis)
+            put("p_all_day", allDay)
+        }).decodeAs<String>()
     }
 
-    /** Adds [family] to the event with this invite code. Throws [IllegalArgumentException] for a wrong code. */
-    suspend fun join(code: String, family: Family): String {
-        val normalized = code.trim().uppercase()
-        val eventId = invites().document(normalized).get().await().getString("eventId")
-            ?: throw IllegalArgumentException("No shared event found for code $normalized")
-        event(eventId).update(
-            mapOf(
-                "familyIds" to FieldValue.arrayUnion(family.id),
-                "families.${family.id}" to family.name,
-                "joinCode" to normalized,
-            ),
-        ).await()
-        return eventId
+    /** Adds [family] to the event with this invite code and returns its id. */
+    suspend fun join(code: String, family: Family): String = friendly {
+        db.postgrest.rpc("join_shared_event", buildJsonObject { put("p_code", code.trim().uppercase()) }).decodeAs<String>()
     }
 
     /** Takes [fid] out of the event; it disappears from that family's calendar. */
-    suspend fun leave(id: String, fid: String) {
-        event(id).update(
-            mapOf(
-                "familyIds" to FieldValue.arrayRemove(fid),
-                "families.$fid" to FieldValue.delete(),
-            ),
-        ).await()
+    suspend fun leave(id: String, fid: String) = friendly {
+        db.postgrest.rpc("leave_shared_event", buildJsonObject { put("p_event", id) })
     }
 
     /** Only the family that created the event can delete it (for everyone). */
-    suspend fun delete(shared: SharedEvent) {
-        db.batch()
-            .delete(invites().document(shared.inviteCode))
-            .delete(event(shared.id))
-            .commit()
-            .await()
+    suspend fun delete(shared: SharedEvent) = friendly {
+        db.from("shared_events").delete { filter { eq("id", shared.id) } }
     }
 
     // ------------------------------------------------------------ Who's going
 
-    fun observeAttendees(id: String): Flow<List<Attendee>> =
-        event(id).collection("attendees").observe { doc ->
+    fun observeAttendees(id: String): Flow<List<Attendee>> = live(Watch("shared_attendees", "event_id", id)) {
+        db.from("shared_attendees").select { filter { eq("event_id", id) } }.decodeList<AttendeeRow>().map {
             Attendee(
-                uid = doc.id,
-                familyId = doc.str("familyId"),
-                familyName = doc.str("familyName"),
-                name = doc.str("name"),
-                emoji = doc.str("emoji"),
-                colorIndex = doc.long("colorIndex").toInt(),
-                going = doc.bool("going"),
+                uid = it.userId,
+                familyId = it.familyId,
+                familyName = it.familyName,
+                name = it.name,
+                emoji = it.emoji,
+                colorIndex = it.colorIndex,
+                going = it.going,
             )
         }
+    }
 
     /** Members of a family set going / not going for anyone in their own family. */
-    suspend fun setGoing(id: String, family: Family, member: Member, going: Boolean) {
-        event(id).collection("attendees").document(member.uid).set(
-            mapOf(
-                "familyId" to family.id,
-                "familyName" to family.name,
-                "name" to member.name,
-                "emoji" to member.emoji,
-                "colorIndex" to member.colorIndex,
-                "going" to going,
-            ),
-        ).await()
+    suspend fun setGoing(id: String, family: Family, member: Member, going: Boolean) = friendly {
+        db.from("shared_attendees").upsert(buildJsonObject {
+            put("event_id", id)
+            put("user_id", member.uid)
+            put("family_id", family.id)
+            put("family_name", family.name)
+            put("name", member.name)
+            put("emoji", member.emoji)
+            put("color_index", member.colorIndex)
+            put("going", going)
+        })
     }
 
     // ------------------------------------------------------------ Packing list
 
-    fun observeItems(id: String): Flow<List<SharedItem>> =
-        event(id).collection("items").orderBy("createdAt", Query.Direction.ASCENDING).observe { doc ->
+    fun observeItems(id: String): Flow<List<SharedItem>> = live(Watch("shared_items", "event_id", id)) {
+        db.from("shared_items").select {
+            filter { eq("event_id", id) }
+            order("created_at", Order.ASCENDING)
+        }.decodeList<SharedItemRow>().map {
             SharedItem(
-                id = doc.id,
-                text = doc.str("text"),
-                done = doc.bool("done"),
-                createdByName = doc.str("createdByName"),
-                familyName = doc.str("familyName"),
-                createdAt = doc.long("createdAt"),
-                stars = (doc.getLong("stars") ?: 1L).toInt(),
-                doneBy = doc.getString("doneBy"),
-                doneByFamily = doc.getString("doneByFamily"),
+                id = it.id,
+                text = it.text,
+                done = it.done,
+                createdByName = it.createdByName,
+                familyName = it.familyName,
+                createdAt = it.createdAt,
+                stars = it.stars,
+                doneBy = it.doneBy,
+                doneByFamily = it.doneByFamily,
             )
         }
-
-    suspend fun addItem(id: String, family: Family, me: UserProfile, text: String) {
-        event(id).collection("items").add(
-            mapOf(
-                "text" to text.trim(),
-                "done" to false,
-                "createdBy" to me.uid,
-                "createdByName" to me.name,
-                "familyName" to family.name,
-                "createdAt" to System.currentTimeMillis(),
-                "stars" to 1,
-            ),
-        ).await()
     }
 
-    /**
-     * Ticks an item off (earning stars in your own family) or back on. A star is
-     * only taken back when someone in the same family un-ticks it.
-     */
-    suspend fun setDone(id: String, item: SharedItem, done: Boolean, family: Family, me: UserProfile) {
-        val members = db.collection("families").document(family.id).collection("members")
-        val batch = db.batch()
-        batch.update(
-            event(id).collection("items").document(item.id),
-            mapOf<String, Any?>(
-                "done" to done,
-                "doneBy" to if (done) me.uid else null,
-                "doneByFamily" to if (done) family.id else null,
-            ),
-        )
-        if (done) {
-            batch.update(members.document(me.uid), "stars", FieldValue.increment(item.stars.toLong()))
-        } else if (item.doneBy != null && item.doneByFamily == family.id) {
-            batch.update(members.document(item.doneBy), "stars", FieldValue.increment(-item.stars.toLong()))
-        }
-        batch.commit().await()
+    suspend fun addItem(id: String, family: Family, me: UserProfile, text: String) = friendly {
+        db.from("shared_items").insert(buildJsonObject {
+            put("event_id", id)
+            put("text", text.trim())
+            put("created_by", me.uid)
+            put("created_by_name", me.name)
+            put("family_name", family.name)
+            put("created_at", System.currentTimeMillis())
+        })
     }
 
-    suspend fun deleteItem(id: String, itemId: String) {
-        event(id).collection("items").document(itemId).delete().await()
+    /** Ticks an item off (earning a star in your own family) or back on. */
+    suspend fun setDone(id: String, item: SharedItem, done: Boolean, family: Family, me: UserProfile) = friendly {
+        db.postgrest.rpc("set_shared_item_done", buildJsonObject {
+            put("p_item", item.id)
+            put("p_done", done)
+        })
+    }
+
+    suspend fun deleteItem(id: String, itemId: String) = friendly {
+        db.from("shared_items").delete { filter { eq("id", itemId) } }
     }
 
     // ------------------------------------------------------------ Chat
 
-    fun observeMessages(id: String): Flow<List<Message>> =
-        event(id).collection("messages").orderBy("sentAt", Query.Direction.DESCENDING).limit(200).observe { doc ->
+    fun observeMessages(id: String): Flow<List<Message>> = live(Watch("shared_messages", "event_id", id)) {
+        db.from("shared_messages").select {
+            filter { eq("event_id", id) }
+            order("sent_at", Order.DESCENDING)
+            limit(200)
+        }.decodeList<SharedMessageRow>().map {
             Message(
-                id = doc.id,
-                text = doc.str("text"),
-                senderId = doc.str("senderId"),
-                senderName = doc.str("senderName"),
-                sentAt = doc.long("sentAt"),
-                familyName = doc.str("familyName"),
+                id = it.id,
+                text = it.text,
+                senderId = it.senderId.orEmpty(),
+                senderName = it.senderName,
+                sentAt = it.sentAt,
+                familyName = it.familyName,
             )
         }
-
-    suspend fun send(id: String, family: Family, me: UserProfile, text: String) {
-        event(id).collection("messages").add(
-            mapOf(
-                "text" to text.trim(),
-                "senderId" to me.uid,
-                "senderName" to me.name,
-                "familyName" to family.name,
-                "sentAt" to System.currentTimeMillis(),
-            ),
-        ).await()
     }
 
-    private fun toEvent(doc: DocumentSnapshot): SharedEvent {
-        @Suppress("UNCHECKED_CAST")
-        val ids = (doc.get("familyIds") as? List<*>).orEmpty().filterIsInstance<String>()
-        val names = (doc.get("families") as? Map<*, *>).orEmpty()
-            .mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }
-            .toMap()
-        val start = doc.long("startMillis")
-        return SharedEvent(
-            id = doc.id,
-            title = doc.str("title"),
-            emoji = doc.str("emoji").ifEmpty { "🏖️" },
-            notes = doc.str("notes"),
-            startMillis = start,
-            endMillis = doc.getLong("endMillis") ?: start,
-            allDay = doc.bool("allDay"),
-            inviteCode = doc.str("inviteCode"),
-            familyIds = ids,
-            familyNames = names,
-            createdByFamily = doc.str("createdByFamily"),
-            createdByName = doc.str("createdByName"),
-        )
+    suspend fun send(id: String, family: Family, me: UserProfile, text: String) = friendly {
+        db.from("shared_messages").insert(buildJsonObject {
+            put("event_id", id)
+            put("text", text.trim())
+            put("sender_id", me.uid)
+            put("sender_name", me.name)
+            put("family_name", family.name)
+            put("sent_at", System.currentTimeMillis())
+        })
     }
 }

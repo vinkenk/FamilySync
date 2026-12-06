@@ -1,0 +1,11 @@
+{
+  "name": "familysync-db-tests",
+  "private": true,
+  "description": "Checks the Supabase security policies and functions in supabase/schema.sql on a plain Postgres database",
+  "scripts": {
+    "test": "node --test db.test.js"
+  },
+  "devDependencies": {
+    "pg": "^8.13.1"
+  }
+}

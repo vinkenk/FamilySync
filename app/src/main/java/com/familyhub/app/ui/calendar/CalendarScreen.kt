@@ -167,15 +167,8 @@ class CalendarViewModel(private val familyId: String, private val familyName: St
 
     fun delete(event: FamilyEvent) {
         viewModelScope.launch {
-            runCatching {
-                repo.deleteEvent(familyId, event.id)
-                if (event.visibility != Visibility.PRIVATE) syncFriends()
-            }
+            runCatching { repo.deleteEvent(familyId, event.id) }
         }
-    }
-
-    private suspend fun syncFriends() {
-        runCatching { ServiceLocator.friendsRepository.syncMyEvents(familyId, familyName) }
     }
 }
 

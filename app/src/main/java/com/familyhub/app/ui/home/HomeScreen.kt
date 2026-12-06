@@ -35,8 +35,6 @@ import androidx.navigation.navArgument
 import com.familyhub.app.data.Family
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.ui.friends.FriendsScreen
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.calendar.CalendarScreen
 import com.familyhub.app.ui.chat.ChatScreen
@@ -70,16 +68,6 @@ fun HomeScreen(profile: UserProfile, family: Family) {
         }
     }
     LaunchedEffect(profile.uid, family.id) { NotificationSetup.run(context, family.id) }
-    // Keep friend families' copies of our "Away"/"Everything" events up to date,
-    // including right after another family links with us.
-    LaunchedEffect(family.id, family.name) {
-        ServiceLocator.friendsRepository.observeFriends(family.id)
-            .map { friends -> friends.map { it.familyId }.toSet() }
-            .distinctUntilChanged()
-            .collect { ids ->
-                if (ids.isNotEmpty()) runCatching { ServiceLocator.friendsRepository.syncMyEvents(family.id, family.name) }
-            }
-    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     fun openTab(tab: Tab) {

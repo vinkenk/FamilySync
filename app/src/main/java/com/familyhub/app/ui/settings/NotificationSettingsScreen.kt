@@ -46,7 +46,6 @@ import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.notifications.MorningSummary
 import com.familyhub.app.notifications.NotificationPrefs
 import com.familyhub.app.notifications.Notifier
-import com.familyhub.app.notifications.PushTokens
 import com.familyhub.app.notifications.Reminders
 import com.familyhub.app.ui.components.ScreenScaffold
 import kotlinx.coroutines.launch
@@ -87,7 +86,6 @@ fun NotificationSettingsScreen(familyId: String, onBack: () -> Unit) {
         }
     }
 
-    fun savePush() = scope.launch { runCatching { PushTokens.savePushChoices(prefs.pushChoices()) } }
 
     ScreenScaffold(
         title = "Notifications",
@@ -164,17 +162,17 @@ fun NotificationSettingsScreen(familyId: String, onBack: () -> Unit) {
             item { SectionTitle("Family alerts") }
             item {
                 Text(
-                    "Sent the moment something happens, even when the app is closed. " +
-                        "These need push notifications set up for your family's Firebase project (see the README).",
+                    "When someone else in the family adds something. The phone checks about every " +
+                        "15 minutes, even when the app is closed, so alerts can take a little while.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            item { SwitchRow("New messages", null, pushMessages) { pushMessages = it; prefs.pushMessages = it; savePush() } }
-            item { SwitchRow("New events", null, pushEvents) { pushEvents = it; prefs.pushEvents = it; savePush() } }
-            item { SwitchRow("Items added to lists", null, pushLists) { pushLists = it; prefs.pushLists = it; savePush() } }
-            item { SwitchRow("To-dos assigned to me", null, pushAssigned) { pushAssigned = it; prefs.pushAssigned = it; savePush() } }
+            item { SwitchRow("New messages", null, pushMessages) { pushMessages = it; prefs.pushMessages = it } }
+            item { SwitchRow("New events", null, pushEvents) { pushEvents = it; prefs.pushEvents = it } }
+            item { SwitchRow("Items added to lists", null, pushLists) { pushLists = it; prefs.pushLists = it } }
+            item { SwitchRow("To-dos assigned to me", null, pushAssigned) { pushAssigned = it; prefs.pushAssigned = it } }
 
             item { SectionTitle("Privacy") }
             item {

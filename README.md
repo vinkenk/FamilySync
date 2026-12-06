@@ -35,23 +35,39 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
   a minute in the background.
 - **Member profiles**: names, roles (parent / child / other), coloured avatars and an invite code for adding people.
 
-Built with Kotlin, Jetpack Compose (Material 3) and Firebase (Authentication + Cloud Firestore), so every
-family member sees the same data on their own phone in real time.
+Built with Kotlin, Jetpack Compose (Material 3) and [Supabase](https://supabase.com) (Postgres, Auth and
+Realtime), so every family member sees the same data on their own phone in real time. Supabase's free plan
+is enough for a family, and no credit card is needed.
 
 ## Getting started
 
-### 1. Create a Firebase project
+### 1. Create a Supabase project
 
-1. Go to the [Firebase console](https://console.firebase.google.com/) and create a project (Analytics is optional).
-2. **Add an Android app** with package name `com.familyhub.app`.
-3. Download **`google-services.json`** and put it in the `app/` folder. It's git-ignored, so each
-   developer uses their own.
-4. **Authentication** > Sign-in method: enable **Email/Password**.
-5. **Firestore Database** > Create database (production mode, any region).
-6. **Firestore Database** > Rules: replace them with the contents of [`firestore.rules`](firestore.rules) and
-   publish. If you use the Firebase CLI, run `firebase deploy --only firestore:rules` instead.
+1. Sign up at [supabase.com](https://supabase.com) and create a **New project** (Free plan, any region).
+   Keep the database password somewhere safe.
+2. Open **SQL Editor** → **New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and press
+   **Run**. This creates the tables, the security policies and the functions the app calls.
+3. **Authentication** → **Sign In / Providers** → **Email** is on by default. **Confirm email** is on too, which
+   means new accounts must click a link in an email before signing in. Leave it on, or turn it off while you test.
+4. **Project Settings** → **API**: copy the **Project URL** and the **anon public** key. The anon key is
+   meant to be in the app. The security policies decide what each signed-in person may see. Never put
+   the **service_role** key in the app.
 
-### 2. Build and run
+### 2. Connect the app to your project
+
+For builds on your computer, add the two values to `local.properties` in the project folder (it's
+git-ignored):
+
+```properties
+supabase.url=https://YOUR-PROJECT.supabase.co
+supabase.anonKey=eyJhbGciOi...
+```
+
+For the APK that GitHub builds, add them as repository secrets named `SUPABASE_URL` and
+`SUPABASE_ANON_KEY` (**Settings** → **Secrets and variables** → **Actions** → **New repository secret**).
+Without them the app still builds, but the sign-in screen says it isn't connected.
+
+### 3. Build and run
 
 Open the project folder in **Android Studio** (Ladybug or newer), let Gradle sync, then run the `app`
 configuration on an emulator or a phone (Android 8.0 / API 26 or newer).
@@ -63,7 +79,7 @@ From the command line:
 ./gradlew installDebug           # install on a connected device
 ```
 
-### 3. Use it
+### 4. Use it
 
 1. The first family member creates an account and chooses **Create** to name the family.
 2. The **Family** tab shows a 6-character **invite code**. Share it with the others.
@@ -71,75 +87,67 @@ From the command line:
 
 ## Notifications
 
-There are two kinds, and both are set per person under **Family → Notifications**.
+Everything runs on each phone, so there is nothing to deploy or pay for. Each person sets them under
+**Family → Notifications**.
 
-**Reminders on the phone (free, nothing to set up).** Event reminders and the morning summary are scheduled
-by each phone with WorkManager. The phone schedules reminders for the next 14 days whenever the app is open,
-and refreshes them every 6 hours in the background.
-
-**Family alerts by push (optional, needs the Blaze plan).** Alerts for new messages, events, list items and
-assigned to-dos come from Cloud Functions in [`functions/`](functions/index.js). They need Firebase's
-**Blaze (pay-as-you-go)** plan. A family normally stays in the free allowance, but a card is required.
-Set a budget alert to be safe.
-
-1. Firebase console → ⚙️ **Usage and billing** → **Details & settings** → **Modify plan** → **Blaze**.
-   Then **Budgets & alerts** → add a budget of, say, $1.
-2. Install the Firebase CLI (`npm install -g firebase-tools`), run `firebase login`, then in this folder
-   `firebase use --add` and pick your project.
-3. `cd functions && npm install && cd ..`
-4. `firebase deploy --only functions,firestore:rules`
-
-Until you deploy, the app still works. Family alerts just aren't sent.
+- **Reminders**: event reminders and the morning summary are scheduled with WorkManager for the next
+  14 days whenever the app is open, and refreshed every 6 hours in the background.
+- **Family alerts**: about every 15 minutes the phone checks for new messages, events, list items and
+  to-dos assigned to you, and shows a notification for anything new. Android may wait longer when the
+  battery is low.
 
 ## How it's organised
-
-Friend families: `friendships/{familyA_familyB}` links two families (ids sorted), and
-`friendships/{id}/events/{familyId_eventId}` holds each family's copies of its 👀/🤝 events.
-"Away" copies hold only dates; the security rules refuse a title or notes in them.
-Friend codes live in `friendInvites/{code}` and are separate from the codes for joining a family.
 
 ```
 app/src/main/java/com/familyhub/app/
 ├── MainActivity.kt
-├── notifications/        reminders, morning summary, push (PushService)
-├── data/                 Firestore models and repositories
+├── notifications/        reminders, morning summary, family alerts (FamilyAlerts)
+├── security/             face & fingerprint lock
+├── voice/                speech parsing and spoken replies
+├── data/                 Supabase client, rows, models and repositories
+│   ├── Supabase.kt         client setup, live() / polling() flows
+│   ├── Rows.kt             table rows as @Serializable classes
 │   ├── Models.kt
-│   ├── FirestoreFlows.kt   snapshot listeners as Kotlin Flows
 │   ├── AuthRepository.kt
 │   ├── FamilyRepository.kt families, invites, members, profiles
-│   ├── CalendarRepository.kt
-│   ├── ListsRepository.kt
-│   ├── ChatRepository.kt
+│   ├── CalendarRepository.kt  ListsRepository.kt  ChatRepository.kt
+│   ├── SharedEventsRepository.kt  FriendsRepository.kt
 │   └── ServiceLocator.kt
 └── ui/
     ├── SessionViewModel.kt signed out / needs a family / ready
     ├── FamilyHubRoot.kt
-    ├── auth/ setup/ home/ today/ calendar/ lists/ chat/ family/
+    ├── auth/ setup/ home/ today/ calendar/ lists/ chat/ family/ friends/ shared/ voice/ settings/ lock/ look/
     ├── components/       Avatar, scaffold, shared bits
-    └── theme/
+    └── theme/            kid themes
+supabase/schema.sql       tables, row level security, functions
+tests/db/                 database security tests (Node + Postgres)
 ```
 
-### Firestore data model
+### Database
 
-```
-users/{uid}                         name, email, familyId, fcmTokens[], notify{messages,events,lists,assigned}
-invites/{code}                      familyId
-families/{fid}                      name, inviteCode, ownerId, createdAt
-  members/{uid}                     name, role, emoji, stars, colorIndex, joinedAt, inviteCode?
-  rewards/{id}                      title, emoji, cost
-  events/{id}                       title, notes, emoji, startMillis, allDay, createdBy, createdByName
-  lists/{id}                        name, type (SHOPPING|TODO), emoji, createdAt
-    items/{id}                      text, done, createdBy, createdByName, createdAt,
-                                    assigneeId?, assigneeName, assignedBy?, assignedByName?, stars, doneBy?
-  messages/{id}                     text, senderId, senderName, sentAt, reactions {emoji: [uid]}
-```
+| Table | What it holds |
+|---|---|
+| `profiles` | one per account: name, email, family, theme |
+| `families`, `members` | a family, its invite code, and who belongs (role, emoji, stars) |
+| `events`, `lists`, `list_items`, `messages`, `rewards` | the family's calendar, lists, chat and reward shop |
+| `shared_events` + `shared_*` | plans shared between families, with their own items and chat |
+| `friendships` | two linked families; friends read events through `friend_events()` |
 
-The security rules let only family members read or write a family's data. People can only add
-themselves to a family when they present its invite code.
+Row level security lets only a family's members read or write its data. Anything that needs extra
+checks — joining with a code, ticking off a to-do for stars, buying a reward, linking a friend family —
+goes through a database function in `schema.sql`, so a modified app can't skip the rules. For events
+marked 👀 *Away*, `friend_events()` returns only the dates, never the title or notes.
+
+To run the database tests you need Postgres 16 and Node 20:
+
+```bash
+supabase/tests/reset.sh postgres://postgres@localhost:5432/familysync   # wipes that database!
+cd tests/db && npm ci && DATABASE_URL=postgres://postgres@localhost:5432/familysync npm test
+```
 
 ## Ideas for next steps
 
-- Pinned notes in chat, and photo sharing (Firebase Storage)
+- Pinned notes in chat, and photo sharing (Supabase Storage)
 - Due dates and repeating chores
 - Recurring events and reminders
 - Google sign-in

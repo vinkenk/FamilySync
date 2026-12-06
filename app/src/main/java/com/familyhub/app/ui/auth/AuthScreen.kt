@@ -1,5 +1,7 @@
 package com.familyhub.app.ui.auth
 
+import com.familyhub.app.data.ConfirmEmailException
+import com.familyhub.app.data.Supa
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,6 +91,10 @@ class AuthViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 block()
+            } catch (e: ConfirmEmailException) {
+                // Not an error: the account exists, it just needs the email link.
+                info = e.message
+                isSignUp = false
             } catch (e: Exception) {
                 error = e.localizedMessage ?: "Something went wrong."
             } finally {
@@ -157,6 +163,9 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
             modifier = Modifier.fillMaxWidth(),
         )
 
+        if (!Supa.isConfigured) {
+            ErrorText("This copy of the app isn't connected to a Supabase project yet. See the setup steps in the README.")
+        }
         ErrorText(vm.error)
         vm.info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 

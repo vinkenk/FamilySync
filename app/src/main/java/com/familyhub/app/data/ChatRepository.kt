@@ -1,57 +1,54 @@
 package com.familyhub.app.data
 
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldPath
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
-class ChatRepository(private val db: FirebaseFirestore) {
-
-    private fun messages(fid: String) = db.collection("families").document(fid).collection("messages")
+class ChatRepository {
+    private val db get() = Supa.client
 
     /** The latest messages, newest first. */
-    fun observeMessages(fid: String, limit: Long = 200): Flow<List<Message>> =
-        messages(fid).orderBy("sentAt", Query.Direction.DESCENDING).limit(limit).observe(::toMessage)
-
-    suspend fun send(fid: String, me: UserProfile, text: String) {
-        messages(fid).add(
-            mapOf(
-                "text" to text.trim(),
-                "senderId" to me.uid,
-                "senderName" to me.name,
-                "sentAt" to System.currentTimeMillis(),
-            ),
-        ).await()
+    fun observeMessages(fid: String, limit: Long = 200): Flow<List<Message>> = live(Watch("messages", "family_id", fid)) {
+        db.from("messages").select {
+            filter { eq("family_id", fid) }
+            order("sent_at", Order.DESCENDING)
+            limit(limit)
+        }.decodeList<MessageRow>().map {
+            Message(
+                id = it.id,
+                text = it.text,
+                senderId = it.senderId.orEmpty(),
+                senderName = it.senderName,
+                sentAt = it.sentAt,
+                reactions = it.reactions.filterValues { uids -> uids.isNotEmpty() },
+            )
+        }
     }
 
-    /** Adds or removes [uid]'s [emoji] reaction on a message. */
-    suspend fun setReaction(fid: String, messageId: String, emoji: String, uid: String, reacted: Boolean) {
-        val change = if (reacted) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
-        // FieldPath, because an emoji is not a valid dotted field name.
-        messages(fid).document(messageId).update(FieldPath.of("reactions", emoji), change).await()
+    suspend fun send(fid: String, me: UserProfile, text: String) = friendly {
+        db.from("messages").insert(buildJsonObject {
+            put("family_id", fid)
+            put("text", text.trim())
+            put("sender_id", me.uid)
+            put("sender_name", me.name)
+            put("sent_at", System.currentTimeMillis())
+        })
     }
 
-    suspend fun delete(fid: String, messageId: String) {
-        messages(fid).document(messageId).delete().await()
+    /** Adds or removes the signed-in person's [emoji] reaction on a message. */
+    suspend fun setReaction(fid: String, messageId: String, emoji: String, uid: String, reacted: Boolean) = friendly {
+        db.postgrest.rpc("toggle_reaction", buildJsonObject {
+            put("p_message", messageId)
+            put("p_emoji", emoji)
+            put("p_on", reacted)
+        })
     }
 
-    private fun toMessage(doc: DocumentSnapshot): Message {
-        val reactions = (doc.get("reactions") as? Map<*, *>).orEmpty()
-            .mapNotNull { (emoji, uids) ->
-                val list = (uids as? List<*>).orEmpty().filterIsInstance<String>()
-                if (emoji is String && list.isNotEmpty()) emoji to list else null
-            }
-            .toMap()
-        return Message(
-            id = doc.id,
-            text = doc.str("text"),
-            senderId = doc.str("senderId"),
-            senderName = doc.str("senderName"),
-            sentAt = doc.long("sentAt"),
-            reactions = reactions,
-        )
+    suspend fun delete(fid: String, messageId: String) = friendly {
+        db.from("messages").delete { filter { eq("id", messageId) } }
     }
 }

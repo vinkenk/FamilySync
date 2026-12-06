@@ -9,15 +9,16 @@ import kotlinx.coroutines.flow.combine
 object NotificationSetup {
 
     /**
-     * Call while the home screen is showing. Schedules background work, registers
-     * for push, then keeps event reminders in step with the calendar (never returns).
+     * Call while the home screen is showing. Schedules background work (reminders,
+     * morning summary, family alerts), then keeps event reminders in step with the
+     * calendar (never returns).
      */
     suspend fun run(context: Context, familyId: String) {
         val app = context.applicationContext
         Notifier.ensureChannels(app)
         Reminders.startBackgroundSync(app)
         MorningSummary.schedule(app)
-        runCatching { PushTokens.register(NotificationPrefs(app).pushChoices()) }
+        FamilyAlerts.schedule(app)
         val now = System.currentTimeMillis()
         val end = Reminders.windowEnd()
         combine(
@@ -28,12 +29,12 @@ object NotificationSetup {
         }.collect { Reminders.scheduleAll(app, it) }
     }
 
-    /** Cancels this phone's reminders and push token, then signs out. */
+    /** Cancels this phone's reminders and alerts, then signs out. */
     suspend fun signOut(context: Context) {
         val app = context.applicationContext
         Reminders.cancelAll(app)
         MorningSummary.cancel(app)
-        runCatching { PushTokens.unregister() }
+        FamilyAlerts.cancel(app)
         ServiceLocator.authRepository.signOut()
     }
 }

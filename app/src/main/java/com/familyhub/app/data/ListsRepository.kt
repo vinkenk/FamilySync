@@ -1,16 +1,13 @@
 package com.familyhub.app.data
 
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** A list together with its items, for overviews and progress bars. */
 data class ListWithItems(val list: FamilyList, val items: List<ListItem>) {
@@ -18,151 +15,162 @@ data class ListWithItems(val list: FamilyList, val items: List<ListItem>) {
     val progress: Float get() = if (items.isEmpty()) 0f else doneCount.toFloat() / items.size
 }
 
-class ListsRepository(private val db: FirebaseFirestore) {
+class ListsRepository {
+    private val db get() = Supa.client
 
-    private fun lists(fid: String) = db.collection("families").document(fid).collection("lists")
-    private fun items(fid: String, listId: String) = lists(fid).document(listId).collection("items")
+    private suspend fun lists(fid: String): List<FamilyList> =
+        db.from("lists").select {
+            filter { eq("family_id", fid) }
+            order("created_at", Order.ASCENDING)
+        }.decodeList<ListRow>().map(::toFamilyList)
 
-    fun observeLists(fid: String): Flow<List<FamilyList>> =
-        lists(fid).orderBy("createdAt", Query.Direction.ASCENDING).observe(::toFamilyList)
+    private suspend fun items(column: String, value: String): List<ItemRow> =
+        db.from("list_items").select {
+            filter { eq(column, value) }
+            order("created_at", Order.ASCENDING)
+        }.decodeList<ItemRow>()
 
-    fun observeList(fid: String, listId: String): Flow<FamilyList?> = lists(fid).document(listId).observe(::toFamilyList)
+    fun observeLists(fid: String): Flow<List<FamilyList>> = live(Watch("lists", "family_id", fid)) { lists(fid) }
+
+    fun observeList(fid: String, listId: String): Flow<FamilyList?> = live(Watch("lists", "id", listId)) {
+        db.from("lists").select { filter { eq("id", listId) } }.decodeSingleOrNull<ListRow>()?.let(::toFamilyList)
+    }
 
     fun observeItems(fid: String, listId: String): Flow<List<ListItem>> =
-        items(fid, listId).orderBy("createdAt", Query.Direction.ASCENDING).observe(::toListItem)
+        live(Watch("list_items", "list_id", listId)) { items("list_id", listId).map(::toListItem) }
 
-    /** Every list with its items. A family has few lists, so one listener per list is fine. */
-    @OptIn(ExperimentalCoroutinesApi::class)
+    /** Every list with its items. */
     fun observeAllLists(fid: String): Flow<List<ListWithItems>> =
-        observeLists(fid).flatMapLatest { lists ->
-            if (lists.isEmpty()) {
-                flowOf(emptyList())
-            } else {
-                combine(lists.map { list -> observeItems(fid, list.id).map { ListWithItems(list, it) } }) { it.toList() }
-            }
+        live(Watch("lists", "family_id", fid), Watch("list_items", "family_id", fid)) {
+            val byList = items("family_id", fid).groupBy { it.listId }
+            lists(fid).map { list -> ListWithItems(list, byList[list.id].orEmpty().map(::toListItem)) }
         }
 
     /** The family's first shopping list, made if there isn't one yet. */
-    suspend fun shoppingListId(fid: String): String {
-        val existing = lists(fid).whereEqualTo("type", ListType.SHOPPING.name).limit(1).get().await().documents.firstOrNull()
-        if (existing != null) return existing.id
-        return lists(fid).add(
-            mapOf("name" to "Shopping", "type" to ListType.SHOPPING.name, "emoji" to "🛒", "createdAt" to System.currentTimeMillis()),
-        ).await().id
+    suspend fun shoppingListId(fid: String): String = friendly {
+        db.from("lists").select {
+            filter {
+                eq("family_id", fid)
+                eq("type", ListType.SHOPPING.name)
+            }
+            order("created_at", Order.ASCENDING)
+            limit(1)
+        }.decodeList<ListRow>().firstOrNull()?.id
+            ?: db.from("lists").insert(buildJsonObject {
+                put("family_id", fid)
+                put("name", "Shopping")
+                put("type", ListType.SHOPPING.name)
+                put("emoji", "🛒")
+            }) { select() }.decodeSingle<IdRow>().id
     }
 
-    suspend fun addList(fid: String, name: String, type: ListType, emoji: String) {
-        lists(fid).add(
-            mapOf("name" to name.trim(), "type" to type.name, "emoji" to emoji, "createdAt" to System.currentTimeMillis()),
-        ).await()
+    suspend fun addList(fid: String, name: String, type: ListType, emoji: String) = friendly {
+        db.from("lists").insert(buildJsonObject {
+            put("family_id", fid)
+            put("name", name.trim())
+            put("type", type.name)
+            put("emoji", emoji)
+            put("created_at", System.currentTimeMillis())
+        })
     }
 
-    /** Deletes the list and every item in it (Firestore does not cascade). */
-    suspend fun deleteList(fid: String, listId: String) {
-        val batch = db.batch()
-        items(fid, listId).get().await().documents.forEach { batch.delete(it.reference) }
-        batch.delete(lists(fid).document(listId))
-        batch.commit().await()
+    /** Deletes the list; its items go with it. */
+    suspend fun deleteList(fid: String, listId: String) = friendly {
+        db.from("lists").delete { filter { eq("id", listId) } }
     }
 
-    suspend fun addItem(fid: String, listId: String, me: UserProfile, text: String) {
-        items(fid, listId).add(
-            mapOf(
-                "text" to text.trim(),
-                "done" to false,
-                "createdBy" to me.uid,
-                "createdByName" to me.name,
-                "createdAt" to System.currentTimeMillis(),
-            ),
-        ).await()
+    suspend fun addItem(fid: String, listId: String, me: UserProfile, text: String) = friendly {
+        db.from("list_items").insert(buildJsonObject {
+            put("list_id", listId)
+            put("family_id", fid)
+            put("text", text.trim())
+            put("created_by", me.uid)
+            put("created_by_name", me.name)
+            put("created_at", System.currentTimeMillis())
+        })
     }
 
     /**
      * Ticks an item off (the person ticking it earns its stars) or back on
-     * (whoever ticked it loses them again).
+     * (whoever ticked it loses them again). The database does both at once.
      */
-    suspend fun setDone(fid: String, listId: String, item: ListItem, done: Boolean, me: UserProfile) {
-        val members = db.collection("families").document(fid).collection("members")
-        val batch = db.batch()
-        batch.update(
-            items(fid, listId).document(item.id),
-            mapOf<String, Any?>("done" to done, "doneBy" to if (done) me.uid else null),
-        )
-        if (done) {
-            batch.update(members.document(me.uid), "stars", FieldValue.increment(item.stars.toLong()))
-        } else if (item.doneBy != null) {
-            batch.update(members.document(item.doneBy), "stars", FieldValue.increment(-item.stars.toLong()))
-        }
-        batch.commit().await()
+    suspend fun setDone(fid: String, listId: String, item: ListItem, done: Boolean, me: UserProfile) = friendly {
+        db.postgrest.rpc("set_item_done", buildJsonObject {
+            put("p_item", item.id)
+            put("p_done", done)
+        })
     }
 
     /** Pass null to unassign. */
-    suspend fun assign(fid: String, listId: String, itemId: String, member: Member?, me: UserProfile) {
-        items(fid, listId).document(itemId).update(
-            mapOf<String, Any?>(
-                "assigneeId" to member?.uid,
-                "assigneeName" to member?.name.orEmpty(),
-                "assignedBy" to me.uid,
-                "assignedByName" to me.name,
-            ),
-        ).await()
+    suspend fun assign(fid: String, listId: String, itemId: String, member: Member?, me: UserProfile) = friendly {
+        db.from("list_items").update(buildJsonObject {
+            if (member == null) put("assignee_id", JsonNull) else put("assignee_id", member.uid)
+            put("assignee_name", member?.name.orEmpty())
+            put("assigned_by", me.uid)
+            put("assigned_by_name", me.name)
+            put("assigned_at", System.currentTimeMillis())
+        }) { filter { eq("id", itemId) } }
     }
 
     /** Open items assigned to [uid] across all lists, as (list name, item). For background work. */
-    suspend fun getOpenItemsFor(fid: String, uid: String): List<Pair<String, ListItem>> =
-        lists(fid).get().await().documents.flatMap { listDoc ->
-            items(fid, listDoc.id).whereEqualTo("assigneeId", uid).get().await().documents
-                .map(::toListItem)
-                .filter { !it.done }
-                .map { listDoc.str("name") to it }
-        }
+    suspend fun getOpenItemsFor(fid: String, uid: String): List<Pair<String, ListItem>> {
+        val names = lists(fid).associate { it.id to it.name }
+        return db.from("list_items").select {
+            filter {
+                eq("family_id", fid)
+                eq("assignee_id", uid)
+                eq("done", false)
+            }
+        }.decodeList<ItemRow>().map { names[it.listId].orEmpty() to toListItem(it) }
+    }
 
-    suspend fun deleteItem(fid: String, listId: String, itemId: String) {
-        items(fid, listId).document(itemId).delete().await()
+    suspend fun deleteItem(fid: String, listId: String, itemId: String) = friendly {
+        db.from("list_items").delete { filter { eq("id", itemId) } }
     }
 
     /** Puts a deleted item back with its original id (for Undo). */
-    suspend fun restoreItem(fid: String, listId: String, item: ListItem) {
-        items(fid, listId).document(item.id).set(
-            mapOf(
-                "text" to item.text,
-                "done" to item.done,
-                "createdByName" to item.createdByName,
-                "createdAt" to item.createdAt,
-                "assigneeId" to item.assigneeId,
-                "assigneeName" to item.assigneeName,
-                "stars" to item.stars,
-                "doneBy" to item.doneBy,
-                "restored" to true, // so the Cloud Function doesn't announce it again
-            ),
-        ).await()
+    suspend fun restoreItem(fid: String, listId: String, item: ListItem) = friendly {
+        db.from("list_items").insert(buildJsonObject {
+            put("id", item.id)
+            put("list_id", listId)
+            put("family_id", fid)
+            put("text", item.text)
+            put("done", item.done)
+            put("created_by_name", item.createdByName)
+            put("created_at", item.createdAt)
+            if (item.assigneeId != null) put("assignee_id", item.assigneeId)
+            put("assignee_name", item.assigneeName)
+            put("stars", item.stars)
+            if (item.doneBy != null) put("done_by", item.doneBy)
+        })
     }
 
-    suspend fun clearCompleted(fid: String, listId: String) {
-        val done = items(fid, listId).whereEqualTo("done", true).get().await()
-        if (done.isEmpty) return
-        val batch = db.batch()
-        done.documents.forEach { batch.delete(it.reference) }
-        batch.commit().await()
+    suspend fun clearCompleted(fid: String, listId: String) = friendly {
+        db.from("list_items").delete {
+            filter {
+                eq("list_id", listId)
+                eq("done", true)
+            }
+        }
     }
 
-    private fun toFamilyList(doc: DocumentSnapshot) = FamilyList(
-        id = doc.id,
-        name = doc.str("name"),
-        type = ListType.from(doc.getString("type")),
-        createdAt = doc.long("createdAt"),
-        emoji = doc.str("emoji"),
+    private fun toFamilyList(r: ListRow) = FamilyList(
+        id = r.id,
+        name = r.name,
+        type = ListType.from(r.type),
+        createdAt = r.createdAt,
+        emoji = r.emoji,
     )
 
-    private fun toListItem(doc: DocumentSnapshot) = ListItem(
-        id = doc.id,
-        text = doc.str("text"),
-        done = doc.bool("done"),
-        createdByName = doc.str("createdByName"),
-        createdAt = doc.long("createdAt"),
-        assigneeId = doc.getString("assigneeId"),
-        assigneeName = doc.str("assigneeName"),
-        stars = (doc.getLong("stars") ?: 1L).toInt(),
-        doneBy = doc.getString("doneBy"),
+    private fun toListItem(r: ItemRow) = ListItem(
+        id = r.id,
+        text = r.text,
+        done = r.done,
+        createdByName = r.createdByName,
+        createdAt = r.createdAt,
+        assigneeId = r.assigneeId,
+        assigneeName = r.assigneeName,
+        stars = r.stars,
+        doneBy = r.doneBy,
     )
 }
