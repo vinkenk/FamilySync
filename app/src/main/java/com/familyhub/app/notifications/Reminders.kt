@@ -33,7 +33,6 @@ object Reminders {
     private const val TAG = "event-reminder"
     private const val SYNC_WORK = "reminder-sync"
     const val WINDOW_DAYS = 14L
-    private val ALL_DAY_REMINDER_TIME: LocalTime = LocalTime.of(8, 0)
 
     /** Replaces every scheduled reminder with one per upcoming event. */
     fun scheduleAll(context: Context, events: List<FamilyEvent>) {
@@ -44,15 +43,10 @@ object Reminders {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         events.forEach { event ->
-            val remindAt = if (event.allDay) {
-                Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalDate()
-                    .atTime(ALL_DAY_REMINDER_TIME).atZone(zone).toInstant().toEpochMilli()
-            } else {
-                event.startMillis - prefs.reminderMinutes * 60_000L
-            }
-            if (remindAt <= now) return@forEach
+            val at = remindAt(event, prefs.reminderMinutes, zone)
+            if (at <= now) return@forEach
             val request = OneTimeWorkRequestBuilder<EventReminderWorker>()
-                .setInitialDelay(remindAt - now, TimeUnit.MILLISECONDS)
+                .setInitialDelay(at - now, TimeUnit.MILLISECONDS)
                 .addTag(TAG)
                 .setInputData(
                     workDataOf(
