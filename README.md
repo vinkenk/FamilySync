@@ -18,6 +18,9 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
 - **Notifications**: event reminders (10 min to 1 day before), a morning summary of your day, and
   family alerts for new messages, events, list items and to-dos assigned to you. Each person chooses
   which they get (Family tab → Notifications) and can hide details on the lock screen.
+- **Friend families** 🤝: parents link with other families using a friend code. For each event you choose
+  🔒 *Just us*, 👀 *Friends see "Away"* (dates only, e.g. "Garcias are away 25 Dec – 2 Jan") or
+  🤝 *Friends see everything*. Events can last several days, which is handy for trips.
 - **Face & fingerprint unlock** 🙂👆: sign in once with email and password, then open the app with your face
   or fingerprint (the phone's PIN works as a backup). Turn it on or off under Family. The app locks again after
   a minute in the background.
@@ -80,6 +83,11 @@ Set a budget alert to be safe.
 Until you deploy, the app still works. Family alerts just aren't sent.
 
 ## How it's organised
+
+Friend families: `friendships/{familyA_familyB}` links two families (ids sorted), and
+`friendships/{id}/events/{familyId_eventId}` holds each family's copies of its 👀/🤝 events.
+"Away" copies hold only dates; the security rules refuse a title or notes in them.
+Friend codes live in `friendInvites/{code}` and are separate from the codes for joining a family.
 
 ```
 app/src/main/java/com/familyhub/app/

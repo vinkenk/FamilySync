@@ -33,6 +33,25 @@ service cloud.firestore {
         get(/databases/$(database)/documents/sharedEvents/$(sid)).data.createdByFamily == myFamily();
     }
 
+    function isParent() {
+      return inMyFamily() &&
+        get(/databases/$(database)/documents/families/$(myFamily())/members/$(request.auth.uid)).data.role == 'PARENT';
+    }
+    function inFriendship(pid) {
+      return inMyFamily() &&
+        myFamily() in get(/databases/$(database)/documents/friendships/$(pid)).data.familyIds;
+    }
+    // A new friendship: id is the two family ids sorted and joined by "_",
+    // made by a parent of one family using the other family's friend code.
+    function validFriendship(pid, d) {
+      return d.familyIds.size() == 2 &&
+        d.familyIds[0] < d.familyIds[1] &&
+        pid == d.familyIds[0] + '_' + d.familyIds[1] &&
+        myFamily() in d.familyIds &&
+        get(/databases/$(database)/documents/friendInvites/$(d.code)).data.familyId in d.familyIds &&
+        get(/databases/$(database)/documents/friendInvites/$(d.code)).data.familyId != myFamily();
+    }
+
     // Each person's own profile.
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
@@ -100,6 +119,35 @@ service cloud.firestore {
       allow delete: if createdEvent(resource.data.eventId);
     }
 
+    // Friend codes: readable one at a time, never listed. Only parents make them.
+    match /friendInvites/{code} {
+      allow get: if signedIn();
+      allow create: if isParent() && request.resource.data.familyId == myFamily();
+      allow delete: if isParent() && resource.data.familyId == myFamily();
+    }
+
+    // Two linked friend families. Only those two can see the link and the
+    // events inside it; only their parents can link or unlink.
+    match /friendships/{pid} {
+      allow read: if inMyFamily() && myFamily() in resource.data.familyIds;
+      allow create: if isParent() && validFriendship(pid, request.resource.data);
+      allow delete: if isParent() && myFamily() in resource.data.familyIds;
+
+      // Each family writes only its own copies ("{familyId}_{eventId}").
+      // "Away" copies may hold dates only: no title, notes or picture.
+      match /events/{eid} {
+        allow read: if inFriendship(pid);
+        allow create, update: if inFriendship(pid) &&
+          request.resource.data.familyId == myFamily() &&
+          eid.matches(myFamily() + '_.+') &&
+          (request.resource.data.visibility == 'full' || (
+            request.resource.data.visibility == 'away' &&
+            request.resource.data.keys().hasOnly(['familyId', 'familyName', 'visibility', 'startMillis', 'endMillis', 'allDay'])
+          ));
+        allow delete: if inFriendship(pid);
+      }
+    }
+
     match /families/{fid} {
       allow read: if isMember(fid);
       allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
@@ -116,7 +164,11 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerId == request.auth.uid ||
           get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.familyId == fid
         );
-        allow update, delete: if signedIn() && request.auth.uid == uid;
+        // A child can't make themselves a parent; parents can change their own role.
+        allow update: if signedIn() && request.auth.uid == uid && (
+          request.resource.data.role == resource.data.role || resource.data.role == 'PARENT'
+        );
+        allow delete: if signedIn() && request.auth.uid == uid;
         // Ticking off someone else's job can move stars on their member doc,
         // so other members may change the stars field and nothing else.
         allow update: if isMember(fid) &&

@@ -3,22 +3,28 @@ package com.familyhub.app
 import com.familyhub.app.data.FamilyEvent
 import com.familyhub.app.data.FamilyList
 import com.familyhub.app.data.FamilyRepository
+import com.familyhub.app.data.FriendEvent
 import com.familyhub.app.data.ListItem
 import com.familyhub.app.data.ListType
 import com.familyhub.app.data.ListWithItems
 import com.familyhub.app.data.Role
 import com.familyhub.app.data.SharedEvent
+import com.familyhub.app.data.Visibility
+import com.familyhub.app.data.days
+import com.familyhub.app.data.forFriends
+import com.familyhub.app.data.friendCopy
+import com.familyhub.app.data.friendshipId
 import com.familyhub.app.notifications.remindAt
 import com.familyhub.app.ui.chat.isOnlyEmoji
 import com.familyhub.app.ui.shared.asFamilyEvent
 import com.familyhub.app.ui.shared.days
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 class LogicTest {
     private val zone = ZoneId.of("Europe/London")
@@ -123,5 +129,61 @@ class LogicTest {
         assertFalse(com.familyhub.app.security.AppLock.shouldRelock(away, away + 30_000))
         assertTrue(com.familyhub.app.security.AppLock.shouldRelock(away, away + 60_000))
         assertTrue(com.familyhub.app.security.AppLock.shouldRelock(away, away + 3_600_000))
+    }
+
+    // ---- Friend families
+
+    private fun trip(visibility: Visibility, start: Long = 1_000L, end: Long = 0L) =
+        FamilyEvent(
+            id = "e1", title = "Trip to the US", notes = "Flight at 6", startMillis = start, allDay = true,
+            createdBy = "ana", createdByName = "Ana", emoji = "✈️", endMillis = end, visibility = visibility,
+        )
+
+    @Test fun friendship_id_is_the_same_from_both_sides() {
+        assertEquals("garcia_smith", friendshipId("garcia", "smith"))
+        assertEquals("garcia_smith", friendshipId("smith", "garcia"))
+    }
+
+    @Test fun away_copy_has_dates_but_no_title_or_notes() {
+        val copy = trip(Visibility.AWAY).friendCopy("garcia", "Garcias")
+        assertEquals(setOf("familyId", "familyName", "visibility", "startMillis", "endMillis", "allDay"), copy.keys)
+        assertEquals("away", copy["visibility"])
+    }
+
+    @Test fun everything_copy_includes_the_title() {
+        val copy = trip(Visibility.FULL).friendCopy("garcia", "Garcias")
+        assertEquals("Trip to the US", copy["title"])
+        assertEquals("Flight at 6", copy["notes"])
+    }
+
+    @Test fun trips_cover_every_day_until_their_end() {
+        val utc = java.time.ZoneOffset.UTC
+        val start = java.time.LocalDate.of(2026, 12, 25).atStartOfDay(utc).toInstant().toEpochMilli()
+        val end = java.time.LocalDate.of(2027, 1, 2).atStartOfDay(utc).toInstant().toEpochMilli()
+        val days = trip(Visibility.AWAY, start, end).days(utc)
+        assertEquals(9, days.size)
+        assertEquals(java.time.LocalDate.of(2027, 1, 2), days.last())
+    }
+
+    @Test fun only_shared_events_that_have_not_ended_go_to_friends() {
+        val now = 10 * 24 * 3_600_000L
+        val events = listOf(
+            trip(Visibility.PRIVATE, start = now),
+            trip(Visibility.AWAY, start = now).copy(id = "away"),
+            trip(Visibility.FULL, start = 0L).copy(id = "old"),
+        )
+        val shown = events.forFriends(now)
+        assertEquals(listOf("away"), shown.map { it.id })
+    }
+
+    @Test fun friends_see_away_not_the_title() {
+        val away = FriendEvent(
+            id = "x", familyId = "garcia", familyName = "Garcias", visibility = Visibility.AWAY,
+            startMillis = 0, endMillis = 0, allDay = true,
+        )
+        assertEquals("Garcias are away", away.displayTitle)
+        assertEquals("🧳", away.displayEmoji)
+        val full = away.copy(visibility = Visibility.FULL, title = "Pool party", emoji = "🎉")
+        assertEquals("Garcias: Pool party", full.displayTitle)
     }
 }

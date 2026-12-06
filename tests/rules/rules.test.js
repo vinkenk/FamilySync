@@ -53,6 +53,13 @@ beforeEach(async () => {
         createdByFamily: GARCIA, createdBy: "ana",
       }],
       ["sharedEventInvites/STAY99", { eventId: "stay" }],
+      // A third family, the Joneses (jo), who aren't friends with anyone.
+      ["users/jo", { name: "Jo", familyId: "jones" }],
+      ["families/jones", { name: "Joneses", inviteCode: "JON789", ownerId: "jo" }],
+      ["families/jones/members/jo", { name: "Jo", role: "PARENT", stars: 0 }],
+      // Friend codes (not the same as the codes for joining a family).
+      ["friendInvites/FRGAR1", { familyId: GARCIA, familyName: "Garcias" }],
+      ["friendInvites/FRSMI2", { familyId: SMITH, familyName: "Smiths" }],
       ["sharedEvents/stay/items/i1", { text: "Sunscreen", done: false }],
       ["sharedEvents/stay/messages/m1", { text: "Can't wait!", senderId: "ana" }],
     ];
@@ -217,4 +224,95 @@ test("ticking off a shared item gives a star in your own family", async () => {
   batch.update(doc(db, "sharedEvents/stay/items/i1"), { done: true, doneBy: "bob", doneByFamily: SMITH });
   batch.update(doc(db, `families/${SMITH}/members/bob`), { stars: increment(1) });
   await assertSucceeds(batch.commit());
+});
+
+
+// ------------------------------------------------------------ Friend families
+
+const FRIENDS = `${GARCIA}_${SMITH}`; // "garcia" < "smith", so this is the sorted id
+const friendship = (code) => ({
+  familyIds: [GARCIA, SMITH], familyNames: { [GARCIA]: "Garcias", [SMITH]: "Smiths" }, code,
+});
+const garciasAndSmithsAreFriends = () =>
+  env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), `friendships/${FRIENDS}`), friendship("FRGAR1")));
+const awayCopy = { familyId: GARCIA, familyName: "Garcias", visibility: "away", startMillis: 10, endMillis: 20, allDay: true };
+
+test("only parents make friend codes, and only for their own family", async () => {
+  await assertSucceeds(setDoc(doc(as("ana"), "friendInvites/NEWGA1"), { familyId: GARCIA, familyName: "Garcias" }));
+  await assertFails(setDoc(doc(as("sam"), "friendInvites/NEWGA2"), { familyId: GARCIA, familyName: "Garcias" }));
+  await assertFails(setDoc(doc(as("ana"), "friendInvites/NEWSM1"), { familyId: SMITH, familyName: "Smiths" }));
+  await assertFails(getDocs(collection(as("ana"), "friendInvites")));
+});
+
+test("a parent links families with the other family's friend code", async () => {
+  // Bob (Smiths) uses the Garcias' friend code.
+  await assertSucceeds(setDoc(doc(as("bob"), `friendships/${FRIENDS}`), friendship("FRGAR1")));
+});
+
+test("linking needs a real friend code from the other family, and a parent", async () => {
+  await assertFails(setDoc(doc(as("bob"), `friendships/${FRIENDS}`), friendship("NOPE00")));
+  // A family invite code isn't a friend code.
+  await assertFails(setDoc(doc(as("bob"), `friendships/${FRIENDS}`), friendship("GAR123")));
+  // Your own family's friend code doesn't link you to anyone.
+  await assertFails(setDoc(doc(as("bob"), `friendships/${FRIENDS}`), friendship("FRSMI2")));
+  // Sam is a child.
+  await assertFails(setDoc(doc(as("sam"), `friendships/${FRIENDS}`), friendship("FRSMI2")));
+  // Jo can't link the Garcias and Smiths to each other.
+  await assertFails(setDoc(doc(as("jo"), `friendships/${FRIENDS}`), friendship("FRGAR1")));
+  // The id must be the two sorted family ids.
+  await assertFails(setDoc(doc(as("bob"), `friendships/${SMITH}_${GARCIA}`), {
+    ...friendship("FRGAR1"), familyIds: [SMITH, GARCIA],
+  }));
+});
+
+test("only the two friend families can see their link", async () => {
+  await garciasAndSmithsAreFriends();
+  await assertSucceeds(getDocs(query(collection(as("sam"), "friendships"), where("familyIds", "array-contains", GARCIA))));
+  await assertSucceeds(getDoc(doc(as("bob"), `friendships/${FRIENDS}`)));
+  await assertFails(getDoc(doc(as("jo"), `friendships/${FRIENDS}`)));
+  await assertFails(getDocs(query(collection(as("jo"), "friendships"), where("familyIds", "array-contains", GARCIA))));
+});
+
+test("'Away' copies hold dates only, and each family writes only its own", async () => {
+  await garciasAndSmithsAreFriends();
+  const sam = as("sam");
+  await assertSucceeds(setDoc(doc(sam, `friendships/${FRIENDS}/events/${GARCIA}_e1`), awayCopy));
+  // An "Away" copy can't carry the title.
+  await assertFails(setDoc(doc(sam, `friendships/${FRIENDS}/events/${GARCIA}_e2`), { ...awayCopy, title: "Trip to the US" }));
+  // "Everything" copies can.
+  await assertSucceeds(setDoc(doc(sam, `friendships/${FRIENDS}/events/${GARCIA}_e3`), {
+    ...awayCopy, visibility: "full", title: "Pool party", notes: "Bring towels", emoji: "🎉",
+  }));
+  // No writing events as the Smiths, or under the Smiths' ids.
+  await assertFails(setDoc(doc(sam, `friendships/${FRIENDS}/events/${SMITH}_e4`), { ...awayCopy, familyId: SMITH }));
+  await assertFails(setDoc(doc(sam, `friendships/${FRIENDS}/events/${SMITH}_e5`), awayCopy));
+  // The Joneses aren't in this friendship.
+  await assertFails(setDoc(doc(as("jo"), `friendships/${FRIENDS}/events/jones_e1`), { ...awayCopy, familyId: "jones" }));
+});
+
+test("friends read each other's shared events; other families can't", async () => {
+  await garciasAndSmithsAreFriends();
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), `friendships/${FRIENDS}/events/${GARCIA}_e1`), awayCopy));
+  await assertSucceeds(getDocs(query(collection(as("bob"), `friendships/${FRIENDS}/events`), where("familyId", "==", GARCIA))));
+  await assertFails(getDocs(collection(as("jo"), `friendships/${FRIENDS}/events`)));
+  // Friends still can't read the family's private calendar.
+  await assertFails(getDocs(collection(as("bob"), `families/${GARCIA}/events`)));
+});
+
+test("only a parent unlinks, and then the events are out of reach", async () => {
+  await garciasAndSmithsAreFriends();
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), `friendships/${FRIENDS}/events/${GARCIA}_e1`), awayCopy));
+  await assertFails(deleteDoc(doc(as("sam"), `friendships/${FRIENDS}`)));
+  await assertFails(deleteDoc(doc(as("jo"), `friendships/${FRIENDS}`)));
+  await assertSucceeds(deleteDoc(doc(as("bob"), `friendships/${FRIENDS}/events/${GARCIA}_e1`)));
+  await assertSucceeds(deleteDoc(doc(as("bob"), `friendships/${FRIENDS}`)));
+  await assertFails(getDocs(collection(as("bob"), `friendships/${FRIENDS}/events`)));
+});
+
+test("a child can't make themselves a parent; a parent can edit their profile", async () => {
+  await assertFails(updateDoc(doc(as("sam"), `families/${GARCIA}/members/sam`), { role: "PARENT" }));
+  await assertSucceeds(updateDoc(doc(as("sam"), `families/${GARCIA}/members/sam`), { name: "Sammy", emoji: "🦖" }));
+  await assertSucceeds(updateDoc(doc(as("ana"), `families/${GARCIA}/members/ana`), { role: "OTHER" }));
 });

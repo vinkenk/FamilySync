@@ -13,6 +13,8 @@ data class Family(
     val name: String,
     val inviteCode: String,
     val ownerId: String,
+    /** Code other families enter to become friend families ("" = none yet). */
+    val friendCode: String = "",
 )
 
 enum class Role(val label: String) {
@@ -64,7 +66,54 @@ data class FamilyEvent(
     val createdBy: String,
     val createdByName: String,
     val emoji: String = "📅",
+    /** Last day for multi-day events (e.g. a trip); 0 = same day as the start. */
+    val endMillis: Long = 0,
+    val visibility: Visibility = Visibility.PRIVATE,
+) {
+    val lastMillis: Long get() = maxOf(startMillis, endMillis)
+}
+
+/** Who outside the family can see an event. */
+enum class Visibility(val key: String, val emoji: String, val label: String, val help: String) {
+    PRIVATE("private", "🔒", "Just us", "Only our family sees it"),
+    AWAY("away", "👀", "Friends see \"Away\"", "Friend families see the dates only, not what or where"),
+    FULL("full", "🤝", "Friends see everything", "Friend families see the title and notes too");
+
+    companion object {
+        fun from(value: String?): Visibility = entries.firstOrNull { it.key == value } ?: PRIVATE
+    }
+}
+
+/** A family linked with ours, so we can see the events they choose to show. */
+data class FriendFamily(
+    val friendshipId: String,
+    val familyId: String,
+    val name: String,
 )
+
+/** A friend family's event as they chose to show it to us. */
+data class FriendEvent(
+    val id: String,
+    val familyId: String,
+    val familyName: String,
+    val visibility: Visibility,
+    val startMillis: Long,
+    val endMillis: Long,
+    val allDay: Boolean,
+    val title: String = "",
+    val emoji: String = "",
+    val notes: String = "",
+) {
+    /** What we show: only dates for "Away", the real title for "Everything". */
+    val displayTitle: String
+        get() = when {
+            visibility == Visibility.FULL && title.isNotBlank() -> "$familyName: $title"
+            allDay -> "$familyName are away"
+            else -> "$familyName are busy"
+        }
+    val displayEmoji: String
+        get() = if (visibility == Visibility.FULL && emoji.isNotBlank()) emoji else if (allDay) "🧳" else "⏰"
+}
 
 enum class ListType(val label: String) {
     SHOPPING("Shopping"),

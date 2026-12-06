@@ -33,6 +33,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.familyhub.app.data.Family
+import com.familyhub.app.data.ServiceLocator
+import com.familyhub.app.ui.friends.FriendsScreen
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.calendar.CalendarScreen
 import com.familyhub.app.ui.chat.ChatScreen
@@ -66,6 +70,16 @@ fun HomeScreen(profile: UserProfile, family: Family) {
         }
     }
     LaunchedEffect(profile.uid, family.id) { NotificationSetup.run(context, family.id) }
+    // Keep friend families' copies of our "Away"/"Everything" events up to date,
+    // including right after another family links with us.
+    LaunchedEffect(family.id, family.name) {
+        ServiceLocator.friendsRepository.observeFriends(family.id)
+            .map { friends -> friends.map { it.familyId }.toSet() }
+            .distinctUntilChanged()
+            .collect { ids ->
+                if (ids.isNotEmpty()) runCatching { ServiceLocator.friendsRepository.syncMyEvents(family.id, family.name) }
+            }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     fun openTab(tab: Tab) {
@@ -125,6 +139,7 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                 CalendarScreen(
                     profile,
                     family.id,
+                    family.name,
                     onOpenShared = { navController.navigate("shared/$it") },
                     onOpenSharedPlans = { navController.navigate("shared") },
                 )
@@ -164,7 +179,15 @@ fun HomeScreen(profile: UserProfile, family: Family) {
             }
             composable(Tab.CHAT.route) { ChatScreen(profile, family.id) }
             composable(Tab.FAMILY.route) {
-                FamilyScreen(profile, family, onOpenNotifications = { navController.navigate("notifications") })
+                FamilyScreen(
+                    profile,
+                    family,
+                    onOpenNotifications = { navController.navigate("notifications") },
+                    onOpenFriends = { navController.navigate("friends") },
+                )
+            }
+            composable("friends") {
+                FriendsScreen(profile, family, onBack = { navController.popBackStack() })
             }
             composable("notifications") {
                 NotificationSettingsScreen(familyId = family.id, onBack = { navController.popBackStack() })

@@ -33,6 +33,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             id = doc.id,
             name = doc.str("name"),
             inviteCode = doc.str("inviteCode"),
+            friendCode = doc.str("friendCode"),
             ownerId = doc.str("ownerId"),
         )
     }

@@ -33,9 +33,21 @@ class CalendarRepository(private val db: FirebaseFirestore) {
         createdBy = doc.str("createdBy"),
         createdByName = doc.str("createdByName"),
         emoji = doc.str("emoji").ifEmpty { "📅" },
+        endMillis = doc.long("endMillis"),
+        visibility = Visibility.from(doc.getString("visibility")),
     )
 
-    suspend fun addEvent(fid: String, me: UserProfile, title: String, notes: String, startMillis: Long, allDay: Boolean, emoji: String) {
+    suspend fun addEvent(
+        fid: String,
+        me: UserProfile,
+        title: String,
+        notes: String,
+        startMillis: Long,
+        allDay: Boolean,
+        emoji: String,
+        endMillis: Long = 0,
+        visibility: Visibility = Visibility.PRIVATE,
+    ) {
         events(fid).add(
             mapOf(
                 "title" to title.trim(),
@@ -45,6 +57,8 @@ class CalendarRepository(private val db: FirebaseFirestore) {
                 "createdBy" to me.uid,
                 "createdByName" to me.name,
                 "emoji" to emoji,
+                "endMillis" to endMillis,
+                "visibility" to visibility.key,
             ),
         ).await()
     }

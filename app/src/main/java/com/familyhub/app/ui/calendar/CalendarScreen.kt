@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -76,6 +78,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.Emojis
 import com.familyhub.app.data.FamilyEvent
+import com.familyhub.app.data.FriendEvent
+import com.familyhub.app.data.Visibility
+import com.familyhub.app.data.days
 import com.familyhub.app.data.Member
 import com.familyhub.app.data.SharedEvent
 import com.familyhub.app.ui.shared.SharedPlanCard
@@ -115,7 +120,7 @@ private val zone: ZoneId get() = ZoneId.systemDefault()
 private fun Long.toLocalDateTime(): LocalDateTime = Instant.ofEpochMilli(this).atZone(zone).toLocalDateTime()
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class CalendarViewModel(private val familyId: String) : ViewModel() {
+class CalendarViewModel(private val familyId: String, private val familyName: String) : ViewModel() {
     private val repo = ServiceLocator.calendarRepository
 
     private val _month = MutableStateFlow(YearMonth.now())
@@ -126,13 +131,17 @@ class CalendarViewModel(private val familyId: String) : ViewModel() {
 
     val events: StateFlow<List<FamilyEvent>> = _month
         .flatMapLatest { ym ->
-            val from = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            // Start two months back so trips that began earlier still show.
+            val from = ym.minusMonths(2).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val to = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
             repo.observeEvents(familyId, from, to)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val shared: StateFlow<List<SharedEvent>> = ServiceLocator.sharedEventsRepository.observeForFamily(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val friendEvents: StateFlow<List<FriendEvent>> = ServiceLocator.friendsRepository.observeFriendEvents(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val members: StateFlow<List<Member>> = ServiceLocator.familyRepository.members(familyId)
@@ -149,40 +158,60 @@ class CalendarViewModel(private val familyId: String) : ViewModel() {
         _month.value = YearMonth.from(date)
     }
 
-    fun add(me: UserProfile, title: String, notes: String, date: LocalDate, time: LocalTime?, emoji: String) {
-        val start = LocalDateTime.of(date, time ?: LocalTime.MIDNIGHT).atZone(zone).toInstant().toEpochMilli()
+    fun add(event: NewEvent, me: UserProfile) {
+        val date = event.date
+        val start = LocalDateTime.of(date, event.time ?: LocalTime.MIDNIGHT).atZone(zone).toInstant().toEpochMilli()
+        val end = event.endDate?.takeIf { it.isAfter(date) }?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: 0L
         viewModelScope.launch {
-            runCatching { repo.addEvent(familyId, me, title, notes, start, allDay = time == null, emoji = emoji) }
+            runCatching {
+                repo.addEvent(
+                    familyId, me, event.title, event.notes, start,
+                    allDay = event.time == null, emoji = event.emoji, endMillis = end, visibility = event.visibility,
+                )
+                if (event.visibility != Visibility.PRIVATE) syncFriends()
+            }
         }
         select(date)
     }
 
     fun delete(event: FamilyEvent) {
-        viewModelScope.launch { runCatching { repo.deleteEvent(familyId, event.id) } }
+        viewModelScope.launch {
+            runCatching {
+                repo.deleteEvent(familyId, event.id)
+                if (event.visibility != Visibility.PRIVATE) syncFriends()
+            }
+        }
+    }
+
+    private suspend fun syncFriends() {
+        runCatching { ServiceLocator.friendsRepository.syncMyEvents(familyId, familyName) }
     }
 }
 
 @Composable
-fun CalendarScreen(profile: UserProfile, familyId: String, onOpenShared: (String) -> Unit, onOpenSharedPlans: () -> Unit) {
-    val vm: CalendarViewModel = viewModel { CalendarViewModel(familyId) }
+fun CalendarScreen(profile: UserProfile, familyId: String, familyName: String, onOpenShared: (String) -> Unit, onOpenSharedPlans: () -> Unit) {
+    val vm: CalendarViewModel = viewModel { CalendarViewModel(familyId, familyName) }
     val month by vm.month.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
     val shared by vm.shared.collectAsStateWithLifecycle()
+    val friendEvents by vm.friendEvents.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<FamilyEvent?>(null) }
 
     // Each day's dot takes the colour of whoever added its first event.
-    val dayEmojis = remember(events, shared) {
-        val own = events.groupBy { it.startMillis.toLocalDateTime().toLocalDate() }
-            .mapValues { (_, dayEvents) -> dayEvents.first().emoji }
-        // Shared plans mark every day they cover, and win over family events.
-        own + shared.flatMap { s -> s.days().map { it to s.emoji } }.toMap()
+    val dayEmojis = remember(events, shared, friendEvents) {
+        val friends = friendEvents.flatMap { f -> f.days().map { it to f.displayEmoji } }.toMap()
+        val own = events.flatMap { e -> e.days().map { it to e.emoji } }.groupBy({ it.first }, { it.second })
+            .mapValues { (_, emojis) -> emojis.first() }
+        // Our own events win over friends', and shared plans win over both.
+        friends + own + shared.flatMap { s -> s.days().map { it to s.emoji } }.toMap()
     }
+    val dayFriends = friendEvents.filter { selected in it.days() }
     val dayShared = shared.filter { selected in it.days() }
     val celebrate = LocalCelebrate.current
-    val dayEvents = events.filter { it.startMillis.toLocalDateTime().toLocalDate() == selected }
+    val dayEvents = events.filter { selected in it.days() }
 
     ScreenScaffold(
         title = "Family calendar",
@@ -212,7 +241,7 @@ fun CalendarScreen(profile: UserProfile, familyId: String, onOpenShared: (String
             items(dayShared, key = { "shared-" + it.id }) { plan ->
                 SharedPlanCard(plan, familyId, onClick = { onOpenShared(plan.id) }, modifier = Modifier.animateItem())
             }
-            if (dayEvents.isEmpty() && dayShared.isEmpty()) {
+            if (dayEvents.isEmpty() && dayShared.isEmpty() && dayFriends.isEmpty()) {
                 item {
                     Text(
                         "Nothing planned. Tap + to add an event, or swipe the calendar to change month.",
@@ -229,6 +258,9 @@ fun CalendarScreen(profile: UserProfile, familyId: String, onOpenShared: (String
                     modifier = Modifier.animateItem(),
                 )
             }
+            items(dayFriends, key = { it.id }) { event ->
+                FriendEventCard(event, modifier = Modifier.animateItem())
+            }
         }
     }
 
@@ -236,10 +268,10 @@ fun CalendarScreen(profile: UserProfile, familyId: String, onOpenShared: (String
         AddEventDialog(
             initialDate = selected,
             onDismiss = { showAdd = false },
-            onSave = { title, notes, date, time, emoji ->
-                vm.add(profile, title, notes, date, time, emoji)
+            onSave = { event ->
+                vm.add(event, profile)
                 showAdd = false
-                celebrate("$emoji Added!")
+                celebrate("${event.emoji} Added!")
             },
         )
     }
@@ -367,8 +399,12 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(
 
 @Composable
 private fun EventCard(event: FamilyEvent, colorIndex: Int, avatarEmoji: String, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    val time = if (event.allDay) "All day" else event.startMillis.toLocalDateTime().toLocalTime()
-        .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val time = when {
+        event.lastMillis > event.startMillis -> "Until\n" + event.lastMillis.toLocalDateTime().toLocalDate()
+            .format(DateTimeFormatter.ofPattern("d MMM"))
+        event.allDay -> "All day"
+        else -> event.startMillis.toLocalDateTime().toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    }
     Card(
         modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = AvatarColors[Math.floorMod(colorIndex, AvatarColors.size)].copy(alpha = 0.15f)),
@@ -380,6 +416,13 @@ private fun EventCard(event: FamilyEvent, colorIndex: Int, avatarEmoji: String, 
             Column(Modifier.weight(1f)) {
                 Text(event.title, style = MaterialTheme.typography.titleMedium)
                 if (event.notes.isNotBlank()) Text(event.notes, style = MaterialTheme.typography.bodyMedium)
+                if (event.visibility != Visibility.PRIVATE) {
+                    Text(
+                        "${event.visibility.emoji} ${event.visibility.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(
                     "Added by ${event.createdByName} ${avatarEmoji}",
                     style = MaterialTheme.typography.bodySmall,
@@ -396,7 +439,7 @@ private fun EventCard(event: FamilyEvent, colorIndex: Int, avatarEmoji: String, 
 private fun AddEventDialog(
     initialDate: LocalDate,
     onDismiss: () -> Unit,
-    onSave: (title: String, notes: String, date: LocalDate, time: LocalTime?, emoji: String) -> Unit,
+    onSave: (NewEvent) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf(Emojis.events.first()) }
@@ -405,6 +448,9 @@ private fun AddEventDialog(
     var allDay by remember { mutableStateOf(false) }
     var time by remember { mutableStateOf(LocalTime.of(9, 0)) }
     var pickDate by remember { mutableStateOf(false) }
+    var endDate by remember { mutableStateOf<LocalDate?>(null) }
+    var pickEnd by remember { mutableStateOf(false) }
+    var visibility by remember { mutableStateOf(Visibility.PRIVATE) }
     var pickTime by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -440,11 +486,47 @@ private fun AddEventDialog(
                     OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
                     }
+                } else {
+                    // Trips and holidays can last several days.
+                    OutlinedButton(onClick = { pickEnd = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            endDate?.takeIf { it.isAfter(date) }
+                                ?.let { "Until " + it.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }
+                                ?: "Lasts more than one day?",
+                        )
+                    }
+                }
+                Labeled("Who can see this?") {
+                    Column {
+                        Visibility.entries.forEach { option ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { visibility = option }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = visibility == option, onClick = { visibility = option })
+                                Column {
+                                    Text("${option.emoji} ${option.label}", style = MaterialTheme.typography.bodyLarge)
+                                    Text(option.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title, notes, date, if (allDay) null else time, emoji) }, enabled = title.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    onSave(
+                        NewEvent(
+                            title = title.trim(), notes = notes.trim(), date = date,
+                            time = if (allDay) null else time, emoji = emoji,
+                            endDate = if (allDay) endDate else null, visibility = visibility,
+                        ),
+                    )
+                },
+                enabled = title.isNotBlank(),
+            ) {
                 Text("Save")
             }
         },
@@ -469,6 +551,25 @@ private fun AddEventDialog(
             DatePicker(state = state)
         }
     }
+    if (pickEnd) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = (endDate ?: date.plusDays(1)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickEnd = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { endDate = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    pickEnd = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { endDate = null; pickEnd = false }) { Text("Just one day") }
+            },
+        ) {
+            DatePicker(state = state)
+        }
+    }
     if (pickTime) {
         val state = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute)
         AlertDialog(
@@ -482,5 +583,46 @@ private fun AddEventDialog(
             },
             dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** What the add-event dialog hands back. */
+data class NewEvent(
+    val title: String,
+    val notes: String,
+    val date: LocalDate,
+    val time: LocalTime?,
+    val emoji: String,
+    val endDate: LocalDate?,
+    val visibility: Visibility,
+)
+
+/** A friend family's event: read-only, in a soft dashed-looking card. */
+@Composable
+private fun FriendEventCard(event: FriendEvent, modifier: Modifier = Modifier) {
+    val days = event.days()
+    val whenText = when {
+        days.size > 1 -> days.first().format(DateTimeFormatter.ofPattern("d MMM")) + " – " +
+            days.last().format(DateTimeFormatter.ofPattern("d MMM"))
+        event.allDay -> "All day"
+        else -> Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalTime()
+            .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    }
+    OutlinedCard(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(event.displayEmoji, fontSize = 30.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(event.displayTitle, style = MaterialTheme.typography.titleMedium)
+                if (event.visibility == Visibility.FULL && event.notes.isNotBlank()) {
+                    Text(event.notes, style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    "🤝 Friend family · $whenText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

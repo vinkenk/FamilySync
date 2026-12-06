@@ -99,7 +99,7 @@ class FamilyViewModel(private val familyId: String) : ViewModel() {
 }
 
 @Composable
-fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -> Unit) {
+fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -> Unit, onOpenFriends: () -> Unit) {
     val vm: FamilyViewModel = viewModel { FamilyViewModel(family.id) }
     val members by vm.members.collectAsStateWithLifecycle()
     val rewards by vm.rewards.collectAsStateWithLifecycle()
@@ -207,6 +207,21 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                     Text("⭐ ${reward.cost}", style = MaterialTheme.typography.labelLarge)
                     if (isParent) {
                         IconButton(onClick = { vm.deleteReward(reward) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove reward") }
+                    }
+                }
+            }
+            item {
+                Card(onClick = onOpenFriends, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("🤝", style = MaterialTheme.typography.titleLarge)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text("Friend families", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Link with other families to see when they're away",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
