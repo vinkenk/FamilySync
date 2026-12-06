@@ -1,5 +1,8 @@
 package com.familyhub.app.ui.lists
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,22 +16,39 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.PersonAddAlt
+import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
@@ -39,10 +59,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.FamilyList
 import com.familyhub.app.data.ListItem
+import com.familyhub.app.data.Member
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
+import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.EmptyState
 import com.familyhub.app.ui.components.ScreenScaffold
+import com.familyhub.app.ui.components.colorIndexOf
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -60,20 +83,18 @@ class ListDetailViewModel(private val familyId: String, private val listId: Stri
         .map { all -> all.sortedWith(compareBy<ListItem> { it.done }.thenBy { it.createdAt }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun add(me: UserProfile, text: String) {
-        viewModelScope.launch { runCatching { repo.addItem(familyId, listId, me, text) } }
-    }
+    val members: StateFlow<List<Member>> = ServiceLocator.familyRepository.members(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun toggle(item: ListItem) {
-        viewModelScope.launch { runCatching { repo.setDone(familyId, listId, item.id, !item.done) } }
-    }
+    fun add(me: UserProfile, text: String) = launch { repo.addItem(familyId, listId, me, text) }
+    fun toggle(item: ListItem) = launch { repo.setDone(familyId, listId, item.id, !item.done) }
+    fun assign(item: ListItem, member: Member?) = launch { repo.assign(familyId, listId, item.id, member) }
+    fun delete(item: ListItem) = launch { repo.deleteItem(familyId, listId, item.id) }
+    fun restore(item: ListItem) = launch { repo.restoreItem(familyId, listId, item) }
+    fun clearCompleted() = launch { repo.clearCompleted(familyId, listId) }
 
-    fun delete(item: ListItem) {
-        viewModelScope.launch { runCatching { repo.deleteItem(familyId, listId, item.id) } }
-    }
-
-    fun clearCompleted() {
-        viewModelScope.launch { runCatching { repo.clearCompleted(familyId, listId) } }
+    private fun launch(block: suspend () -> Unit) {
+        viewModelScope.launch { runCatching { block() } }
     }
 }
 
@@ -82,22 +103,43 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
     val vm: ListDetailViewModel = viewModel(key = "list-$listId") { ListDetailViewModel(familyId, listId) }
     val list by vm.list.collectAsStateWithLifecycle()
     val items by vm.items.collectAsStateWithLifecycle()
+    val members by vm.members.collectAsStateWithLifecycle()
     var newItem by remember { mutableStateOf("") }
+    var onlyMine by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
 
     fun submit() {
-        if (newItem.isNotBlank()) {
-            vm.add(profile, newItem)
-            newItem = ""
+        // Several items at once: "milk, eggs, bread"
+        newItem.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { vm.add(profile, it) }
+        newItem = ""
+    }
+
+    fun toggle(item: ListItem) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        vm.toggle(item)
+    }
+
+    fun deleteWithUndo(item: ListItem) {
+        vm.delete(item)
+        scope.launch {
+            val result = snackbar.showSnackbar("\"${item.text}\" removed", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) vm.restore(item)
         }
     }
 
+    val all = items.orEmpty()
+    val shown = if (onlyMine) all.filter { it.assigneeId == profile.uid } else all
+
     ScreenScaffold(
         title = list?.name ?: "",
+        snackbarHostState = snackbar,
         navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         },
         actions = {
-            if (items.orEmpty().any { it.done }) {
+            if (all.any { it.done }) {
                 IconButton(onClick = vm::clearCompleted) { Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear completed") }
             }
         },
@@ -107,7 +149,7 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
                 OutlinedTextField(
                     value = newItem,
                     onValueChange = { newItem = it },
-                    placeholder = { Text("Add an item") },
+                    placeholder = { Text("Add items (milk, eggs, bread)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
@@ -120,15 +162,36 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
                     Icon(Icons.Filled.Add, contentDescription = "Add item")
                 }
             }
-            val current = items
-            if (current != null && current.isEmpty()) {
-                EmptyState("This list is empty.")
-            } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(current.orEmpty(), key = { it.id }) { item ->
-                        ItemRow(item, onToggle = { vm.toggle(item) }, onDelete = { vm.delete(item) })
-                        HorizontalDivider()
-                    }
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = onlyMine, onClick = { onlyMine = !onlyMine }, label = { Text("Assigned to me") })
+                Text(
+                    "Swipe right to tick off, left to remove",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
+            when {
+                items == null -> Unit
+                all.isEmpty() -> EmptyState("This list is empty. Add the first item above.")
+                all.all { it.done } && !onlyMine -> Text(
+                    "All done! 🎉",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(16.dp),
+                )
+                shown.isEmpty() -> EmptyState("Nothing assigned to you here.")
+            }
+            LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(shown, key = { it.id }) { item ->
+                    SwipeableItemRow(
+                        item = item,
+                        members = members,
+                        onToggle = { toggle(item) },
+                        onDelete = { deleteWithUndo(item) },
+                        onAssign = { vm.assign(item, it) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
@@ -136,7 +199,66 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
 }
 
 @Composable
-private fun ItemRow(item: ListItem, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun SwipeableItemRow(
+    item: ListItem,
+    members: List<Member>,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+    onAssign: (Member?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentToggle by rememberUpdatedState(onToggle)
+    val currentDelete by rememberUpdatedState(onDelete)
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    currentToggle()
+                    false // snap back; the item moves when its done state changes
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    currentDelete()
+                    true
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+    )
+    SwipeToDismissBox(
+        state = state,
+        modifier = modifier,
+        backgroundContent = {
+            val direction = state.dismissDirection
+            val color by animateColorAsState(
+                when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
+                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer
+                    SwipeToDismissBoxValue.Settled -> Color.Transparent
+                },
+                label = "swipeBackground",
+            )
+            Box(
+                Modifier.fillMaxSize().background(color).padding(horizontal = 24.dp),
+                contentAlignment = if (direction == SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> Icon(Icons.Filled.Check, contentDescription = null)
+                    SwipeToDismissBoxValue.EndToStart -> Icon(Icons.Filled.Delete, contentDescription = null)
+                    SwipeToDismissBoxValue.Settled -> Unit
+                }
+            }
+        },
+    ) {
+        Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+            ItemRow(item, members, onToggle, onAssign)
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun ItemRow(item: ListItem, members: List<Member>, onToggle: () -> Unit, onAssign: (Member?) -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = item.done, onCheckedChange = { onToggle() })
         Column(Modifier.weight(1f)) {
@@ -146,14 +268,38 @@ private fun ItemRow(item: ListItem, onToggle: () -> Unit, onDelete: () -> Unit) 
                 textDecoration = if (item.done) TextDecoration.LineThrough else null,
                 color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
-            if (item.createdByName.isNotBlank()) {
-                Text(
-                    "Added by ${item.createdByName}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val who = buildList {
+                if (item.assigneeName.isNotBlank()) add("For ${item.assigneeName}")
+                if (item.createdByName.isNotBlank()) add("added by ${item.createdByName}")
+            }.joinToString(" · ")
+            if (who.isNotEmpty()) {
+                Text(who, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        IconButton(onClick = onDelete) { Icon(Icons.Filled.Close, contentDescription = "Remove item") }
+        Box {
+            IconButton(onClick = { menuOpen = true }) {
+                if (item.assigneeId != null) {
+                    Avatar(item.assigneeName, members.colorIndexOf(item.assigneeId), size = 28.dp)
+                } else {
+                    Icon(Icons.Filled.PersonAddAlt, contentDescription = "Assign to someone")
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                members.forEach { m ->
+                    DropdownMenuItem(
+                        text = { Text(m.name) },
+                        leadingIcon = { Avatar(m.name, m.colorIndex, size = 24.dp) },
+                        onClick = { onAssign(m); menuOpen = false },
+                    )
+                }
+                if (item.assigneeId != null) {
+                    DropdownMenuItem(
+                        text = { Text("Unassign") },
+                        leadingIcon = { Icon(Icons.Filled.PersonOff, contentDescription = null) },
+                        onClick = { onAssign(null); menuOpen = false },
+                    )
+                }
+            }
+        }
     }
 }

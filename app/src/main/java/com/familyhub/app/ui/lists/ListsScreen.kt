@@ -22,6 +22,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.FamilyList
 import com.familyhub.app.data.ListType
+import com.familyhub.app.data.ListWithItems
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.ui.components.EmptyState
 import com.familyhub.app.ui.components.ScreenScaffold
@@ -52,7 +54,7 @@ import kotlinx.coroutines.launch
 class ListsViewModel(private val familyId: String) : ViewModel() {
     private val repo = ServiceLocator.listsRepository
 
-    val lists: StateFlow<List<FamilyList>?> = repo.observeLists(familyId)
+    val lists: StateFlow<List<ListWithItems>?> = repo.observeAllLists(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun add(name: String, type: ListType) {
@@ -91,8 +93,9 @@ fun ListsScreen(familyId: String, onOpenList: (String) -> Unit) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(current.orEmpty(), key = { it.id }) { list ->
-                    Card(onClick = { onOpenList(list.id) }, modifier = Modifier.fillMaxWidth()) {
+                items(current.orEmpty(), key = { it.list.id }) { entry ->
+                    val list = entry.list
+                    Card(onClick = { onOpenList(list.id) }, modifier = Modifier.fillMaxWidth().animateItem()) {
                         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(list.type.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column(
@@ -101,7 +104,11 @@ fun ListsScreen(familyId: String, onOpenList: (String) -> Unit) {
                                     .padding(horizontal = 16.dp, vertical = 16.dp),
                             ) {
                                 Text(list.name, style = MaterialTheme.typography.titleMedium)
-                                Text(list.type.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val summary = if (entry.items.isEmpty()) "Empty" else "${entry.doneCount} of ${entry.items.size} done"
+                                Text("${list.type.label} · $summary", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (entry.items.isNotEmpty()) {
+                                    LinearProgressIndicator(progress = { entry.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                                }
                             }
                             IconButton(onClick = { toDelete = list }) { Icon(Icons.Filled.Delete, contentDescription = "Delete list") }
                         }

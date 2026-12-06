@@ -1,6 +1,13 @@
 package com.familyhub.app.ui.calendar
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
@@ -47,10 +55,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -61,9 +71,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.FamilyEvent
+import com.familyhub.app.data.Member
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
+import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.ScreenScaffold
+import com.familyhub.app.ui.components.colorIndexOf
+import com.familyhub.app.ui.theme.AvatarColors
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -106,6 +120,9 @@ class CalendarViewModel(private val familyId: String) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val members: StateFlow<List<Member>> = ServiceLocator.familyRepository.members(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun changeMonth(delta: Long) {
         val next = _month.value.plusMonths(delta)
         _month.value = next
@@ -136,14 +153,22 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
     val month by vm.month.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
+    val members by vm.members.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<FamilyEvent?>(null) }
 
-    val daysWithEvents = remember(events) { events.map { it.startMillis.toLocalDateTime().toLocalDate() }.toSet() }
+    // Each day's dot takes the colour of whoever added its first event.
+    val dayColors = remember(events, members) {
+        events.groupBy { it.startMillis.toLocalDateTime().toLocalDate() }
+            .mapValues { (_, dayEvents) -> members.colorIndexOf(dayEvents.first().createdBy) }
+    }
     val dayEvents = events.filter { it.startMillis.toLocalDateTime().toLocalDate() == selected }
 
     ScreenScaffold(
         title = "Family calendar",
+        actions = {
+            IconButton(onClick = { vm.select(LocalDate.now()) }) { Icon(Icons.Filled.Today, contentDescription = "Go to today") }
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "Add event") }
         },
@@ -154,7 +179,7 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                MonthGrid(month, selected, daysWithEvents, onSelect = vm::select, onChangeMonth = vm::changeMonth)
+                MonthGrid(month, selected, dayColors, onSelect = vm::select, onChangeMonth = vm::changeMonth)
             }
             item {
                 Text(
@@ -166,13 +191,13 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
             if (dayEvents.isEmpty()) {
                 item {
                     Text(
-                        "Nothing planned. Tap + to add an event.",
+                        "Nothing planned. Tap + to add an event, or swipe the calendar to change month.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             items(dayEvents, key = { it.id }) { event ->
-                EventCard(event, onDelete = { toDelete = event })
+                EventCard(event, members.colorIndexOf(event.createdBy), onDelete = { toDelete = event }, modifier = Modifier.animateItem())
             }
         }
     }
@@ -202,14 +227,13 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
 private fun MonthGrid(
     month: YearMonth,
     selected: LocalDate,
-    daysWithEvents: Set<LocalDate>,
+    dayColors: Map<LocalDate, Int>,
     onSelect: (LocalDate) -> Unit,
     onChangeMonth: (Long) -> Unit,
 ) {
     val today = LocalDate.now()
     val firstDayOfWeek = DayOfWeek.MONDAY
-    val leadingBlanks = Math.floorMod(month.atDay(1).dayOfWeek.value - firstDayOfWeek.value, 7)
-    val cells: List<LocalDate?> = List(leadingBlanks) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+    val changeMonth by rememberUpdatedState(onChangeMonth)
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -237,10 +261,39 @@ private fun MonthGrid(
                 )
             }
         }
-        cells.chunked(7).forEach { week ->
-            Row {
-                week.forEach { date -> DayCell(date, date == selected, date == today, date != null && date in daysWithEvents, onSelect) }
-                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+        // Swipe left/right on the grid to change month; the grid slides in that direction.
+        AnimatedContent(
+            targetState = month,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (slideInHorizontally { if (forward) it else -it } + fadeIn()) togetherWith
+                    (slideOutHorizontally { if (forward) -it else it } + fadeOut())
+            },
+            label = "month",
+            modifier = Modifier.pointerInput(Unit) {
+                var dragged = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = {
+                        when {
+                            dragged > 120f -> changeMonth(-1)
+                            dragged < -120f -> changeMonth(1)
+                        }
+                    },
+                ) { _, dragAmount -> dragged += dragAmount }
+            },
+        ) { shownMonth ->
+            val leadingBlanks = Math.floorMod(shownMonth.atDay(1).dayOfWeek.value - firstDayOfWeek.value, 7)
+            val cells: List<LocalDate?> = List(leadingBlanks) { null } + (1..shownMonth.lengthOfMonth()).map { shownMonth.atDay(it) }
+            Column {
+                cells.chunked(7).forEach { week ->
+                    Row {
+                        week.forEach { date ->
+                            DayCell(date, date == selected, date == today, date?.let { dayColors[it] }, onSelect)
+                        }
+                        repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
     }
@@ -251,7 +304,7 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(
     date: LocalDate?,
     isSelected: Boolean,
     isToday: Boolean,
-    hasEvents: Boolean,
+    eventColorIndex: Int?,
     onSelect: (LocalDate) -> Unit,
 ) {
     Box(
@@ -282,9 +335,9 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(
                     .clip(CircleShape)
                     .background(
                         when {
-                            !hasEvents -> Color.Transparent
+                            eventColorIndex == null -> Color.Transparent
                             isSelected -> colors.onPrimary
-                            else -> colors.secondary
+                            else -> AvatarColors[Math.floorMod(eventColorIndex, AvatarColors.size)]
                         },
                     ),
             )
@@ -293,11 +346,13 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(
 }
 
 @Composable
-private fun EventCard(event: FamilyEvent, onDelete: () -> Unit) {
+private fun EventCard(event: FamilyEvent, colorIndex: Int, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     val time = if (event.allDay) "All day" else event.startMillis.toLocalDateTime().toLocalTime()
         .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-    Card(Modifier.fillMaxWidth()) {
+    Card(modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(event.createdByName, colorIndex, size = 32.dp)
+            Spacer(Modifier.width(12.dp))
             Text(time, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(72.dp))
             Column(Modifier.weight(1f)) {
                 Text(event.title, style = MaterialTheme.typography.titleMedium)

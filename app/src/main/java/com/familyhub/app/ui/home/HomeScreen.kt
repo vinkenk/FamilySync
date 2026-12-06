@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -31,8 +32,10 @@ import com.familyhub.app.ui.chat.ChatScreen
 import com.familyhub.app.ui.family.FamilyScreen
 import com.familyhub.app.ui.lists.ListDetailScreen
 import com.familyhub.app.ui.lists.ListsScreen
+import com.familyhub.app.ui.today.TodayScreen
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    TODAY("today", "Today", Icons.Filled.Home),
     CALENDAR("calendar", "Calendar", Icons.Filled.CalendarMonth),
     LISTS("lists", "Lists", Icons.Filled.TaskAlt),
     CHAT("chat", "Chat", Icons.Filled.Forum),
@@ -44,6 +47,13 @@ fun HomeScreen(profile: UserProfile, family: Family) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
+    fun openTab(tab: Tab) {
+        navController.navigate(tab.route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -53,13 +63,7 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                         (tab == Tab.LISTS && destination?.route?.startsWith("list/") == true)
                     NavigationBarItem(
                         selected = selected,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { openTab(tab) },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label) },
                     )
@@ -69,11 +73,22 @@ fun HomeScreen(profile: UserProfile, family: Family) {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Tab.CALENDAR.route,
+            startDestination = Tab.TODAY.route,
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
+            composable(Tab.TODAY.route) {
+                TodayScreen(
+                    profile = profile,
+                    familyId = family.id,
+                    familyName = family.name,
+                    onOpenCalendar = { openTab(Tab.CALENDAR) },
+                    onOpenLists = { openTab(Tab.LISTS) },
+                    onOpenList = { navController.navigate("list/$it") },
+                    onOpenChat = { openTab(Tab.CHAT) },
+                )
+            }
             composable(Tab.CALENDAR.route) { CalendarScreen(profile, family.id) }
             composable(Tab.LISTS.route) {
                 ListsScreen(family.id, onOpenList = { navController.navigate("list/$it") })

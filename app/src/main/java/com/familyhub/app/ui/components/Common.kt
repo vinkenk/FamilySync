@@ -13,6 +13,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.foundation.layout.Arrangement
@@ -62,11 +64,13 @@ fun ScreenScaffold(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text(title) }, navigationIcon = navigationIcon, actions = actions) },
         floatingActionButton = floatingActionButton,
+        snackbarHost = { if (snackbarHostState != null) SnackbarHost(snackbarHostState) },
         // The Home scaffold already pads for the navigation bar.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         content = content,
@@ -100,3 +104,7 @@ fun ErrorText(message: String?) {
         Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+/** Lookup of avatar colour index by uid, defaulting to 0 for unknown people. */
+fun List<com.familyhub.app.data.Member>.colorIndexOf(uid: String?): Int =
+    firstOrNull { it.uid == uid }?.colorIndex ?: 0

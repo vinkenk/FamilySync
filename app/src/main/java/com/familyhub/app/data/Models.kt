@@ -68,6 +68,8 @@ data class ListItem(
     val done: Boolean,
     val createdByName: String,
     val createdAt: Long,
+    val assigneeId: String? = null,
+    val assigneeName: String = "",
 )
 
 /** A family chat message (families/{fid}/messages/{id}). */
@@ -77,4 +79,6 @@ data class Message(
     val senderId: String,
     val senderName: String,
     val sentAt: Long,
+    /** Emoji -> uids of the people who reacted with it. */
+    val reactions: Map<String, List<String>> = emptyMap(),
 )

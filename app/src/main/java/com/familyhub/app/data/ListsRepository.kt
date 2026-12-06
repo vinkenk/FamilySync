@@ -1,9 +1,21 @@
 package com.familyhub.app.data
 
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+
+/** A list together with its items, for overviews and progress bars. */
+data class ListWithItems(val list: FamilyList, val items: List<ListItem>) {
+    val doneCount: Int get() = items.count { it.done }
+    val progress: Float get() = if (items.isEmpty()) 0f else doneCount.toFloat() / items.size
+}
 
 class ListsRepository(private val db: FirebaseFirestore) {
 
@@ -16,14 +28,17 @@ class ListsRepository(private val db: FirebaseFirestore) {
     fun observeList(fid: String, listId: String): Flow<FamilyList?> = lists(fid).document(listId).observe(::toFamilyList)
 
     fun observeItems(fid: String, listId: String): Flow<List<ListItem>> =
-        items(fid, listId).orderBy("createdAt", Query.Direction.ASCENDING).observe { doc ->
-            ListItem(
-                id = doc.id,
-                text = doc.str("text"),
-                done = doc.bool("done"),
-                createdByName = doc.str("createdByName"),
-                createdAt = doc.long("createdAt"),
-            )
+        items(fid, listId).orderBy("createdAt", Query.Direction.ASCENDING).observe(::toListItem)
+
+    /** Every list with its items. A family has few lists, so one listener per list is fine. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeAllLists(fid: String): Flow<List<ListWithItems>> =
+        observeLists(fid).flatMapLatest { lists ->
+            if (lists.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                combine(lists.map { list -> observeItems(fid, list.id).map { ListWithItems(list, it) } }) { it.toList() }
+            }
         }
 
     suspend fun addList(fid: String, name: String, type: ListType) {
@@ -55,8 +70,29 @@ class ListsRepository(private val db: FirebaseFirestore) {
         items(fid, listId).document(itemId).update("done", done).await()
     }
 
+    /** Pass null to unassign. */
+    suspend fun assign(fid: String, listId: String, itemId: String, member: Member?) {
+        items(fid, listId).document(itemId).update(
+            mapOf<String, Any?>("assigneeId" to member?.uid, "assigneeName" to member?.name.orEmpty()),
+        ).await()
+    }
+
     suspend fun deleteItem(fid: String, listId: String, itemId: String) {
         items(fid, listId).document(itemId).delete().await()
+    }
+
+    /** Puts a deleted item back with its original id (for Undo). */
+    suspend fun restoreItem(fid: String, listId: String, item: ListItem) {
+        items(fid, listId).document(item.id).set(
+            mapOf(
+                "text" to item.text,
+                "done" to item.done,
+                "createdByName" to item.createdByName,
+                "createdAt" to item.createdAt,
+                "assigneeId" to item.assigneeId,
+                "assigneeName" to item.assigneeName,
+            ),
+        ).await()
     }
 
     suspend fun clearCompleted(fid: String, listId: String) {
@@ -67,10 +103,20 @@ class ListsRepository(private val db: FirebaseFirestore) {
         batch.commit().await()
     }
 
-    private fun toFamilyList(doc: com.google.firebase.firestore.DocumentSnapshot) = FamilyList(
+    private fun toFamilyList(doc: DocumentSnapshot) = FamilyList(
         id = doc.id,
         name = doc.str("name"),
         type = ListType.from(doc.getString("type")),
         createdAt = doc.long("createdAt"),
+    )
+
+    private fun toListItem(doc: DocumentSnapshot) = ListItem(
+        id = doc.id,
+        text = doc.str("text"),
+        done = doc.bool("done"),
+        createdByName = doc.str("createdByName"),
+        createdAt = doc.long("createdAt"),
+        assigneeId = doc.getString("assigneeId"),
+        assigneeName = doc.str("assigneeName"),
     )
 }

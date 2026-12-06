@@ -2,9 +2,15 @@
 
 An Android app that keeps a family organised in one place:
 
-- **Shared calendar**: a month view of family events. Anyone can add all-day or timed events.
-- **Shopping & to-do lists**: shared lists that everyone can add to and tick off, updated live.
-- **Family chat**: a group chat for the whole family. Long-press your own message to delete it.
+- **Today dashboard**: a greeting, family avatars, the next 7 days of events, to-dos assigned to you
+  (tick them off right there), progress bars for every list, and the latest messages.
+- **Shared calendar**: a month view. Swipe it to change month, and each event shows the colour and avatar of
+  whoever added it. Add all-day or timed events, and tap **Today** to jump back.
+- **Shopping & to-do lists**: shared lists with live progress bars. Swipe an item right to tick it off or
+  left to remove it (with **Undo**). Assign an item to a family member, filter to "Assigned to me", and add
+  several items at once ("milk, eggs, bread").
+- **Family chat**: double-tap a message to ❤️ it, long-press for more emoji reactions (or to delete your own),
+  with sender avatars.
 - **Member profiles**: names, roles (parent / child / other), coloured avatars and an invite code for adding people.
 
 Built with Kotlin, Jetpack Compose (Material 3) and Firebase (Authentication + Cloud Firestore), so every
@@ -58,7 +64,7 @@ app/src/main/java/com/familyhub/app/
 └── ui/
     ├── SessionViewModel.kt signed out / needs a family / ready
     ├── FamilyHubRoot.kt
-    ├── auth/ setup/ home/ calendar/ lists/ chat/ family/
+    ├── auth/ setup/ home/ today/ calendar/ lists/ chat/ family/
     ├── components/       Avatar, scaffold, shared bits
     └── theme/
 ```
@@ -72,8 +78,8 @@ families/{fid}                      name, inviteCode, ownerId, createdAt
   members/{uid}                     name, role, colorIndex, joinedAt, inviteCode?
   events/{id}                       title, notes, startMillis, allDay, createdBy, createdByName
   lists/{id}                        name, type (SHOPPING|TODO), createdAt
-    items/{id}                      text, done, createdByName, createdAt
-  messages/{id}                     text, senderId, senderName, sentAt
+    items/{id}                      text, done, createdByName, createdAt, assigneeId?, assigneeName
+  messages/{id}                     text, senderId, senderName, sentAt, reactions {emoji: [uid]}
 ```
 
 The security rules let only family members read or write a family's data. People can only add
@@ -83,6 +89,6 @@ themselves to a family when they present its invite code.
 
 - Push notifications for new messages and upcoming events (Firebase Cloud Messaging + Cloud Functions)
 - Pinned notes in chat, and photo sharing (Firebase Storage)
-- Assign to-do items to a member, with due dates
+- Due dates and repeating chores
 - Recurring events and reminders
 - Google sign-in
