@@ -1,5 +1,6 @@
 package com.familyhub.app
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,6 +29,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // With face / fingerprint unlock on, the recent-apps screen shows a blank card
+        // instead of the family's calendar or chat. (Android 13 and newer.)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!AppLock.isEnabled(this))
+        }
         AppLock.onForeground(this)
     }
 

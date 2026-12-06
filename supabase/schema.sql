@@ -175,6 +175,40 @@ create table public.friendships (
   check (family_a < family_b)
 );
 
+-- ============================================================ Size limits
+-- Caps on how long each text can be, so a modified app can't fill the database with
+-- huge messages. Generous enough that nobody using the app normally will hit them.
+do $$
+declare
+  lim record;
+begin
+  perform set_config('client_min_messages', 'warning', true);
+  for lim in select * from (values
+    ('families', 'name', 80), ('profiles', 'name', 80), ('profiles', 'email', 320), ('profiles', 'theme', 40),
+    ('members', 'name', 80), ('members', 'emoji', 32),
+    ('events', 'title', 200), ('events', 'notes', 4000), ('events', 'emoji', 32), ('events', 'created_by_name', 80),
+    ('lists', 'name', 80), ('lists', 'emoji', 32),
+    ('list_items', 'text', 500), ('list_items', 'created_by_name', 80), ('list_items', 'assignee_name', 80),
+    ('list_items', 'assigned_by_name', 80),
+    ('messages', 'text', 4000), ('messages', 'sender_name', 80),
+    ('rewards', 'title', 200), ('rewards', 'emoji', 32),
+    ('shared_events', 'title', 200), ('shared_events', 'notes', 4000), ('shared_events', 'emoji', 32),
+    ('shared_events', 'created_by_name', 80), ('shared_event_families', 'family_name', 80),
+    ('shared_attendees', 'family_name', 80), ('shared_attendees', 'name', 80), ('shared_attendees', 'emoji', 32),
+    ('shared_items', 'text', 500), ('shared_items', 'created_by_name', 80), ('shared_items', 'family_name', 80),
+    ('shared_messages', 'text', 4000), ('shared_messages', 'sender_name', 80), ('shared_messages', 'family_name', 80),
+    ('friendships', 'name_a', 80), ('friendships', 'name_b', 80)
+  ) as t(tbl, col, max) loop
+    execute format('alter table public.%I drop constraint if exists %I', lim.tbl, lim.tbl || '_' || lim.col || '_len');
+    execute format('alter table public.%I add constraint %I check (length(%I) <= %s)',
+                   lim.tbl, lim.tbl || '_' || lim.col || '_len', lim.col, lim.max);
+  end loop;
+end $$;
+-- Reactions are a small map of emoji to people; keep it small.
+set local client_min_messages = warning;
+alter table public.messages drop constraint if exists messages_reactions_size;
+alter table public.messages add constraint messages_reactions_size check (pg_column_size(reactions) <= 8192);
+
 -- ============================================================ Helpers
 
 -- These run with the owner's rights so policies can look up membership
@@ -341,11 +375,11 @@ create policy "friends: the two families read" on public.friendships for select
 -- Wrong invite, shared-plan and friend codes are counted per person. After 10 in an hour
 -- the code functions refuse to look anything up, so codes can't be found by guessing.
 -- Nobody can read or change this table directly; only the functions below use it.
-create table public.code_attempts (
+create table if not exists public.code_attempts (
   user_id uuid not null references auth.users (id) on delete cascade,
   at      timestamptz not null default now()
 );
-create index code_attempts_user_at on public.code_attempts (user_id, at);
+create index if not exists code_attempts_user_at on public.code_attempts (user_id, at);
 alter table public.code_attempts enable row level security;
 revoke all on public.code_attempts from anon, authenticated;
 
@@ -592,6 +626,29 @@ language sql stable security definer set search_path = public as $$
     and e.start_millis < p_to
   order by e.start_millis
 $$;
+
+-- Deletes the signed-in person's account and personal data: their profile, their place in
+-- the family, their stars and their chat messages. Events and list items they added stay
+-- with the family. A family they own passes to another parent (or another member), and a
+-- family with nobody else in it is deleted with everything in it.
+create function public.delete_my_account() returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := require_user(); fam record; heir uuid;
+begin
+  delete from members where user_id = uid;
+  for fam in select id from families where owner_id = uid loop
+    select user_id into heir from members where family_id = fam.id
+      order by (role = 'PARENT') desc, joined_at limit 1;
+    if heir is null then
+      delete from families where id = fam.id;
+    else
+      update families set owner_id = heir where id = fam.id;
+    end if;
+  end loop;
+  delete from messages where sender_id = uid;
+  delete from shared_messages where sender_id = uid;
+  delete from auth.users where id = uid;   -- also removes the profile and sign-in
+end $$;
 
 -- Only signed-in people may call the functions.
 revoke execute on all functions in schema public from public, anon;

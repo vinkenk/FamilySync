@@ -1,6 +1,7 @@
 package com.familyhub.app.data
 
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
@@ -66,5 +67,12 @@ class AuthRepository {
 
     suspend fun signOut() {
         runCatching { auth.signOut() }
+    }
+
+    /** Deletes this account and its personal data for good (see delete_my_account in schema.sql). */
+    suspend fun deleteAccount() {
+        friendly { Supa.client.postgrest.rpc("delete_my_account") }
+        // The account is gone, so only the copy of the sign-in on this phone is left to clear.
+        runCatching { auth.clearSession() }
     }
 }

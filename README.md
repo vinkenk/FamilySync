@@ -141,6 +141,8 @@ goes through a database function in `schema.sql`, so a modified app can't skip t
 marked 👀 *Away*, `friend_events()` returns only the dates, never the title or notes.
 Invite, shared-plan and friend codes are made from a secure random source, and each person gets
 10 wrong codes an hour, so codes can't be found by guessing.
+Every text has a size limit. Anyone can delete their account under **Family → Delete my account**:
+their sign-in, profile, stars and chat messages are removed (`delete_my_account()`).
 
 To run the database tests you need Postgres 16 and Node 20:
 

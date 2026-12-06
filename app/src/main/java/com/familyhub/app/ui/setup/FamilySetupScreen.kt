@@ -2,6 +2,7 @@ package com.familyhub.app.ui.setup
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import com.familyhub.app.ui.family.DeleteAccountButton
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -155,5 +156,6 @@ fun FamilySetupScreen(profile: UserProfile, vm: FamilySetupViewModel = viewModel
             onClick = { scope.launch { NotificationSetup.signOut(context) } },
             modifier = Modifier.align(Alignment.CenterHorizontally),
         ) { Text("Sign out") }
+        DeleteAccountButton(Modifier.align(Alignment.CenterHorizontally))
     }
 }

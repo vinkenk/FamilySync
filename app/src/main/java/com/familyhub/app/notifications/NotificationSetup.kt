@@ -1,5 +1,6 @@
 package com.familyhub.app.notifications
 
+import com.familyhub.app.security.AppLock
 import android.content.Context
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.ui.shared.asFamilyEvent
@@ -36,5 +37,15 @@ object NotificationSetup {
         MorningSummary.cancel(app)
         FamilyAlerts.cancel(app)
         ServiceLocator.authRepository.signOut()
+    }
+
+    /** Deletes the account for good, then clears this phone's reminders and alerts. */
+    suspend fun deleteAccount(context: Context) {
+        ServiceLocator.authRepository.deleteAccount()
+        val app = context.applicationContext
+        Reminders.cancelAll(app)
+        MorningSummary.cancel(app)
+        FamilyAlerts.cancel(app)
+        AppLock.setEnabled(app, false)
     }
 }

@@ -312,3 +312,35 @@ test("new codes are random and use only easy-to-read letters", async () => {
   for (const c of codes) assert.match(c, /^[A-HJ-KM-NP-Z2-9]{6}$/);
   assert.ok(new Set(codes).size > 195);
 });
+
+test("texts have size limits, so nobody can fill the database", async () => {
+  const huge = "x".repeat(4001);
+  await denied(as("ana", "insert into messages (family_id, sender_id, sender_name, text) values ($1,$2,'Ana',$3)", [GARCIA, U.ana, huge]));
+  await denied(as("ana", "update events set notes = $2 where id = $1", [E1, huge]));
+  await denied(as("ana", "update profiles set name = $2 where id = $1", [U.ana, "x".repeat(81)]));
+  // Normal-sized text still works.
+  await as("ana", "insert into messages (family_id, sender_id, sender_name, text) values ($1,$2,'Ana',$3)", [GARCIA, U.ana, "x".repeat(4000)]);
+});
+
+test("deleting your account removes your data; your family carries on", async () => {
+  await as("ana", "select delete_my_account()");
+  // Ana's sign-in, profile, membership and messages are gone.
+  assert.equal((await db.query("select * from auth.users where id = $1", [U.ana])).rowCount, 0);
+  assert.equal((await db.query("select * from profiles where id = $1", [U.ana])).rowCount, 0);
+  assert.equal(await count("sam", "select * from members"), 1);
+  assert.equal(await count("sam", "select * from messages"), 0);
+  assert.equal((await db.query("select * from shared_messages where sender_id = $1", [U.ana])).rowCount, 0);
+  // The Garcias go on with Sam, who now owns the family; the calendar is kept.
+  assert.equal((await db.query("select owner_id from families where id = $1", [GARCIA])).rows[0].owner_id, U.sam);
+  assert.equal(await count("sam", "select * from events"), 1);
+  // Other families are untouched.
+  assert.equal(await count("bob", "select * from members"), 1);
+});
+
+test("the last person to delete their account takes the family with them", async () => {
+  await as("jo", "select delete_my_account()");
+  assert.equal((await db.query("select * from families where id = $1", [JONES])).rowCount, 0);
+  await as("eve", "select delete_my_account()"); // in no family: just the account
+  assert.equal((await db.query("select * from auth.users where id = $1", [U.eve])).rowCount, 0);
+  await denied(as(null, "select delete_my_account()"));
+});

@@ -252,6 +252,7 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                     Text("Leave family")
                 }
             }
+            item { DeleteAccountButton(Modifier.fillMaxWidth()) }
         }
     }
 
