@@ -53,6 +53,8 @@ import com.familyhub.app.data.ListWithItems
 import com.familyhub.app.data.Member
 import com.familyhub.app.data.Message
 import com.familyhub.app.data.Reward
+import com.familyhub.app.data.SharedEvent
+import com.familyhub.app.ui.shared.SharedPlanCard
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.components.Avatar
@@ -102,6 +104,9 @@ class TodayViewModel(private val familyId: String) : ViewModel() {
     val members: StateFlow<List<Member>> = familyRepo.members(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val shared: StateFlow<List<SharedEvent>> = ServiceLocator.sharedEventsRepository.observeForFamily(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val rewards: StateFlow<List<Reward>> = familyRepo.observeRewards(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -137,6 +142,8 @@ fun TodayScreen(
     onOpenLists: () -> Unit,
     onOpenList: (String) -> Unit,
     onOpenChat: () -> Unit,
+    onOpenShared: (String) -> Unit,
+    onOpenSharedPlans: () -> Unit,
 ) {
     val vm: TodayViewModel = viewModel { TodayViewModel(familyId) }
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
@@ -144,6 +151,8 @@ fun TodayScreen(
     val messages by vm.latestMessages.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
     val rewards by vm.rewards.collectAsStateWithLifecycle()
+    val shared by vm.shared.collectAsStateWithLifecycle()
+    val upcomingShared = shared.filter { it.endMillis + 86_400_000L >= System.currentTimeMillis() }.take(3)
     val celebrate = LocalCelebrate.current
     val scope = rememberCoroutineScope()
     var confirmReward by remember { mutableStateOf<Reward?>(null) }
@@ -211,6 +220,16 @@ fun TodayScreen(
                             RewardCard(reward, myStars, onClick = { confirmReward = reward })
                         }
                     }
+                }
+            }
+
+            // 🤝 Plans with other families
+            item { SectionHeader("🤝", "Shared plans", null, onMore = onOpenSharedPlans) }
+            if (upcomingShared.isEmpty()) {
+                item { FunEmptyCard("🏖️", "Plan a staycation or party with another family!") }
+            } else {
+                items(upcomingShared, key = { "shared-" + it.id }) { plan ->
+                    SharedPlanCard(plan, familyId, onClick = { onOpenShared(plan.id) })
                 }
             }
 

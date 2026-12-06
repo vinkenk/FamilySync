@@ -14,6 +14,25 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid));
     }
 
+    // The family the signed-in person belongs to, checked against a real
+    // member doc (users/{uid}.familyId alone could be edited by the user).
+    function myFamily() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.familyId;
+    }
+    function inMyFamily() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        isMember(myFamily());
+    }
+    function sharesEvent(sid) {
+      return inMyFamily() &&
+        myFamily() in get(/databases/$(database)/documents/sharedEvents/$(sid)).data.familyIds;
+    }
+    function createdEvent(sid) {
+      return inMyFamily() &&
+        get(/databases/$(database)/documents/sharedEvents/$(sid)).data.createdByFamily == myFamily();
+    }
+
     // Each person's own profile.
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
@@ -24,6 +43,61 @@ service cloud.firestore {
       allow get: if signedIn();
       allow create: if signedIn() &&
         getAfter(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.ownerId == request.auth.uid;
+    }
+
+    // Plans shared between families (staycations, parties). Only families
+    // listed in familyIds can see an event or anything inside it.
+    match /sharedEvents/{sid} {
+      allow read: if inMyFamily() && myFamily() in resource.data.familyIds;
+      allow create: if inMyFamily() &&
+        request.resource.data.createdByFamily == myFamily() &&
+        request.resource.data.familyIds == [myFamily()];
+      // A family taking part may edit it, and may leave, but can't remove
+      // other families or change who created it or its code.
+      allow update: if (
+          inMyFamily() && myFamily() in resource.data.familyIds &&
+          resource.data.familyIds.hasAll(request.resource.data.familyIds) &&
+          request.resource.data.familyIds.hasAll(resource.data.familyIds.removeAll([myFamily()])) &&
+          request.resource.data.createdByFamily == resource.data.createdByFamily &&
+          request.resource.data.inviteCode == resource.data.inviteCode
+        ) || (
+          // Another family joins by presenting the event's invite code.
+          inMyFamily() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['familyIds', 'families', 'joinCode']) &&
+          request.resource.data.familyIds.hasAll(resource.data.familyIds) &&
+          request.resource.data.familyIds.removeAll(resource.data.familyIds).hasOnly([myFamily()]) &&
+          get(/databases/$(database)/documents/sharedEventInvites/$(request.resource.data.joinCode)).data.eventId == sid
+        );
+      allow delete: if inMyFamily() && resource.data.createdByFamily == myFamily();
+
+      // Each family says who of its own members is going.
+      match /attendees/{uid} {
+        allow read: if sharesEvent(sid);
+        allow create: if sharesEvent(sid) && request.resource.data.familyId == myFamily();
+        allow update: if sharesEvent(sid) &&
+          resource.data.familyId == myFamily() && request.resource.data.familyId == myFamily();
+        allow delete: if sharesEvent(sid) && (resource.data.familyId == myFamily() || createdEvent(sid));
+      }
+
+      match /items/{itemId} {
+        allow read, write: if sharesEvent(sid);
+      }
+
+      match /messages/{messageId} {
+        allow read: if sharesEvent(sid);
+        allow create: if sharesEvent(sid) && request.resource.data.senderId == request.auth.uid;
+        allow update: if sharesEvent(sid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']);
+        allow delete: if sharesEvent(sid) && (resource.data.senderId == request.auth.uid || createdEvent(sid));
+      }
+    }
+
+    // Shared-event invite codes: readable one at a time, never listed.
+    match /sharedEventInvites/{code} {
+      allow get: if signedIn();
+      allow create: if inMyFamily() &&
+        getAfter(/databases/$(database)/documents/sharedEvents/$(request.resource.data.eventId)).data.createdByFamily == myFamily();
+      allow delete: if createdEvent(resource.data.eventId);
     }
 
     match /families/{fid} {

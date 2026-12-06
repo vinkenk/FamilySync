@@ -126,3 +126,52 @@ exports.onListItemAssigned = onDocumentUpdated("families/{fid}/lists/{listId}/it
   });
   logger.info("Assignment notification sent", { fid: event.params.fid });
 });
+
+// 🤝 Shared plans between families -------------------------------------------
+
+// 💬 Message in a shared plan's chat: tell everyone in every family taking part
+exports.onSharedMessageCreated = onDocumentCreated("sharedEvents/{sid}/messages/{messageId}", async (event) => {
+  const msg = event.data && event.data.data();
+  if (!msg) return;
+  const plan = await db.doc(`sharedEvents/${event.params.sid}`).get();
+  if (!plan.exists) return;
+  const familyIds = plan.get("familyIds") || [];
+  await Promise.all(
+    familyIds.map((fid) =>
+      notifyFamily(fid, {
+        pref: "messages",
+        exclude: [msg.senderId],
+        data: {
+          type: "message",
+          title: `${plan.get("emoji") || "🤝"} ${plan.get("title") || "Shared plan"}`,
+          body: short(`${msg.senderName || "Someone"} (${msg.familyName || "another family"}): ${msg.text}`),
+          tag: `shared-chat-${event.params.sid}`,
+        },
+      }),
+    ),
+  );
+});
+
+// 🎉 Another family joined a shared plan: tell the families already in it
+exports.onSharedEventJoined = onDocumentUpdated("sharedEvents/{sid}", async (event) => {
+  const before = event.data && event.data.before.data();
+  const after = event.data && event.data.after.data();
+  if (!before || !after) return;
+  const old = before.familyIds || [];
+  const joined = (after.familyIds || []).filter((fid) => !old.includes(fid));
+  if (joined.length === 0) return;
+  const names = joined.map((fid) => (after.families || {})[fid] || "A family").join(" & ");
+  await Promise.all(
+    old.map((fid) =>
+      notifyFamily(fid, {
+        pref: "events",
+        data: {
+          type: "event",
+          title: `${after.emoji || "🤝"} ${after.title || "Shared plan"}`,
+          body: short(`${names} joined your plan! 🎉`),
+          tag: `shared-joined-${event.params.sid}`,
+        },
+      }),
+    ),
+  );
+});

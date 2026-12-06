@@ -40,6 +40,8 @@ import com.familyhub.app.ui.family.FamilyScreen
 import com.familyhub.app.ui.lists.ListDetailScreen
 import com.familyhub.app.ui.lists.ListsScreen
 import com.familyhub.app.ui.today.TodayScreen
+import com.familyhub.app.ui.shared.SharedEventScreen
+import com.familyhub.app.ui.shared.SharedPlansScreen
 
 private enum class Tab(val route: String, val label: String, val emoji: String) {
     TODAY("today", "Today", "🏠"),
@@ -80,7 +82,8 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                 Tab.entries.forEach { tab ->
                     val selected = destination?.hierarchy?.any { it.route == tab.route } == true ||
                         (tab == Tab.LISTS && destination?.route?.startsWith("list/") == true) ||
-                        (tab == Tab.FAMILY && destination?.route == "notifications")
+                        (tab == Tab.FAMILY && destination?.route == "notifications") ||
+                        (tab == Tab.CALENDAR && destination?.route?.startsWith("shared") == true)
                     NavigationBarItem(
                         selected = selected,
                         onClick = { openTab(tab) },
@@ -114,9 +117,37 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                     onOpenLists = { openTab(Tab.LISTS) },
                     onOpenList = { navController.navigate("list/$it") },
                     onOpenChat = { openTab(Tab.CHAT) },
+                    onOpenShared = { navController.navigate("shared/$it") },
+                    onOpenSharedPlans = { navController.navigate("shared") },
                 )
             }
-            composable(Tab.CALENDAR.route) { CalendarScreen(profile, family.id) }
+            composable(Tab.CALENDAR.route) {
+                CalendarScreen(
+                    profile,
+                    family.id,
+                    onOpenShared = { navController.navigate("shared/$it") },
+                    onOpenSharedPlans = { navController.navigate("shared") },
+                )
+            }
+            composable("shared") {
+                SharedPlansScreen(
+                    profile,
+                    family,
+                    onOpen = { navController.navigate("shared/$it") },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = "shared/{eventId}",
+                arguments = listOf(navArgument("eventId") { type = NavType.StringType }),
+            ) { entry ->
+                SharedEventScreen(
+                    profile,
+                    family,
+                    eventId = entry.arguments?.getString("eventId").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(Tab.LISTS.route) {
                 ListsScreen(family.id, onOpenList = { navController.navigate("list/$it") })
             }

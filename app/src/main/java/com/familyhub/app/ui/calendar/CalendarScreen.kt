@@ -77,6 +77,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.Emojis
 import com.familyhub.app.data.FamilyEvent
 import com.familyhub.app.data.Member
+import com.familyhub.app.data.SharedEvent
+import com.familyhub.app.ui.shared.SharedPlanCard
+import com.familyhub.app.ui.shared.days
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.components.Avatar
@@ -129,6 +132,9 @@ class CalendarViewModel(private val familyId: String) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val shared: StateFlow<List<SharedEvent>> = ServiceLocator.sharedEventsRepository.observeForFamily(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val members: StateFlow<List<Member>> = ServiceLocator.familyRepository.members(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -157,26 +163,31 @@ class CalendarViewModel(private val familyId: String) : ViewModel() {
 }
 
 @Composable
-fun CalendarScreen(profile: UserProfile, familyId: String) {
+fun CalendarScreen(profile: UserProfile, familyId: String, onOpenShared: (String) -> Unit, onOpenSharedPlans: () -> Unit) {
     val vm: CalendarViewModel = viewModel { CalendarViewModel(familyId) }
     val month by vm.month.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
+    val shared by vm.shared.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<FamilyEvent?>(null) }
 
     // Each day's dot takes the colour of whoever added its first event.
-    val dayEmojis = remember(events) {
-        events.groupBy { it.startMillis.toLocalDateTime().toLocalDate() }
+    val dayEmojis = remember(events, shared) {
+        val own = events.groupBy { it.startMillis.toLocalDateTime().toLocalDate() }
             .mapValues { (_, dayEvents) -> dayEvents.first().emoji }
+        // Shared plans mark every day they cover, and win over family events.
+        own + shared.flatMap { s -> s.days().map { it to s.emoji } }.toMap()
     }
+    val dayShared = shared.filter { selected in it.days() }
     val celebrate = LocalCelebrate.current
     val dayEvents = events.filter { it.startMillis.toLocalDateTime().toLocalDate() == selected }
 
     ScreenScaffold(
         title = "Family calendar",
         actions = {
+            TextButton(onClick = onOpenSharedPlans) { Text("🤝 Shared") }
             IconButton(onClick = { vm.select(LocalDate.now()) }) { Icon(Icons.Filled.Today, contentDescription = "Go to today") }
         },
         floatingActionButton = {
@@ -198,7 +209,10 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            if (dayEvents.isEmpty()) {
+            items(dayShared, key = { "shared-" + it.id }) { plan ->
+                SharedPlanCard(plan, familyId, onClick = { onOpenShared(plan.id) }, modifier = Modifier.animateItem())
+            }
+            if (dayEvents.isEmpty() && dayShared.isEmpty()) {
                 item {
                     Text(
                         "Nothing planned. Tap + to add an event, or swipe the calendar to change month.",

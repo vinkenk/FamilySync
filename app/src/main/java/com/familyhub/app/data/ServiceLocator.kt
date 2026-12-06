@@ -13,4 +13,5 @@ object ServiceLocator {
     val calendarRepository by lazy { CalendarRepository(db) }
     val listsRepository by lazy { ListsRepository(db) }
     val chatRepository by lazy { ChatRepository(db) }
+    val sharedEventsRepository by lazy { SharedEventsRepository(db) }
 }

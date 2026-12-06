@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.familyhub.app.data.FamilyEvent
 import com.familyhub.app.data.ServiceLocator
+import com.familyhub.app.ui.shared.asFamilyEvent
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -114,8 +115,13 @@ class ReminderSyncWorker(context: Context, params: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result {
         val fid = currentFamilyId() ?: return Result.success()
         return try {
-            val events = ServiceLocator.calendarRepository.getEvents(fid, System.currentTimeMillis(), Reminders.windowEnd())
-            Reminders.scheduleAll(applicationContext, events)
+            val now = System.currentTimeMillis()
+            val end = Reminders.windowEnd()
+            val events = ServiceLocator.calendarRepository.getEvents(fid, now, end)
+            val shared = ServiceLocator.sharedEventsRepository.getForFamily(fid)
+                .filter { it.startMillis in now until end }
+                .map { it.asFamilyEvent() }
+            Reminders.scheduleAll(applicationContext, events + shared)
             Result.success()
         } catch (e: Exception) {
             Result.retry()
