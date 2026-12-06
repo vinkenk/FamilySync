@@ -11,6 +11,9 @@ An Android app that keeps a family organised in one place:
   several items at once ("milk, eggs, bread").
 - **Family chat**: double-tap a message to ❤️ it, long-press for more emoji reactions (or to delete your own),
   with sender avatars.
+- **Notifications**: event reminders (10 min to 1 day before), a morning summary of your day, and
+  family alerts for new messages, events, list items and to-dos assigned to you. Each person chooses
+  which they get (Family tab → Notifications) and can hide details on the lock screen.
 - **Member profiles**: names, roles (parent / child / other), coloured avatars and an invite code for adding people.
 
 Built with Kotlin, Jetpack Compose (Material 3) and Firebase (Authentication + Cloud Firestore), so every
@@ -47,11 +50,34 @@ From the command line:
 2. The **Family** tab shows a 6-character **invite code**. Share it with the others.
 3. Everyone else creates an account, chooses **Join** and enters the code.
 
+## Notifications
+
+There are two kinds, and both are set per person under **Family → Notifications**.
+
+**Reminders on the phone (free, nothing to set up).** Event reminders and the morning summary are scheduled
+by each phone with WorkManager. The phone schedules reminders for the next 14 days whenever the app is open,
+and refreshes them every 6 hours in the background.
+
+**Family alerts by push (optional, needs the Blaze plan).** Alerts for new messages, events, list items and
+assigned to-dos come from Cloud Functions in [`functions/`](functions/index.js). They need Firebase's
+**Blaze (pay-as-you-go)** plan. A family normally stays in the free allowance, but a card is required.
+Set a budget alert to be safe.
+
+1. Firebase console → ⚙️ **Usage and billing** → **Details & settings** → **Modify plan** → **Blaze**.
+   Then **Budgets & alerts** → add a budget of, say, $1.
+2. Install the Firebase CLI (`npm install -g firebase-tools`), run `firebase login`, then in this folder
+   `firebase use --add` and pick your project.
+3. `cd functions && npm install && cd ..`
+4. `firebase deploy --only functions,firestore:rules`
+
+Until you deploy, the app still works. Family alerts just aren't sent.
+
 ## How it's organised
 
 ```
 app/src/main/java/com/familyhub/app/
 ├── MainActivity.kt
+├── notifications/        reminders, morning summary, push (PushService)
 ├── data/                 Firestore models and repositories
 │   ├── Models.kt
 │   ├── FirestoreFlows.kt   snapshot listeners as Kotlin Flows
@@ -72,13 +98,14 @@ app/src/main/java/com/familyhub/app/
 ### Firestore data model
 
 ```
-users/{uid}                         name, email, familyId
+users/{uid}                         name, email, familyId, fcmTokens[], notify{messages,events,lists,assigned}
 invites/{code}                      familyId
 families/{fid}                      name, inviteCode, ownerId, createdAt
   members/{uid}                     name, role, colorIndex, joinedAt, inviteCode?
   events/{id}                       title, notes, startMillis, allDay, createdBy, createdByName
   lists/{id}                        name, type (SHOPPING|TODO), createdAt
-    items/{id}                      text, done, createdByName, createdAt, assigneeId?, assigneeName
+    items/{id}                      text, done, createdBy, createdByName, createdAt,
+                                    assigneeId?, assigneeName, assignedBy?, assignedByName?
   messages/{id}                     text, senderId, senderName, sentAt, reactions {emoji: [uid]}
 ```
 
@@ -87,7 +114,6 @@ themselves to a family when they present its invite code.
 
 ## Ideas for next steps
 
-- Push notifications for new messages and upcoming events (Firebase Cloud Messaging + Cloud Functions)
 - Pinned notes in chat, and photo sharing (Firebase Storage)
 - Due dates and repeating chores
 - Recurring events and reminders

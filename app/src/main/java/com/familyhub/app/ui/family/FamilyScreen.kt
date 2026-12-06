@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import com.familyhub.app.data.Member
 import com.familyhub.app.data.Role
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
+import com.familyhub.app.notifications.NotificationSetup
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.RolePicker
 import com.familyhub.app.ui.components.ScreenScaffold
@@ -72,7 +75,7 @@ class FamilyViewModel(private val familyId: String) : ViewModel() {
 }
 
 @Composable
-fun FamilyScreen(profile: UserProfile, family: Family) {
+fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -> Unit) {
     val vm: FamilyViewModel = viewModel { FamilyViewModel(family.id) }
     val members by vm.members.collectAsStateWithLifecycle()
     val me = members.firstOrNull { it.uid == profile.uid }
@@ -80,11 +83,12 @@ fun FamilyScreen(profile: UserProfile, family: Family) {
     var confirmLeave by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
 
     ScreenScaffold(
         title = family.name,
         actions = {
-            IconButton(onClick = { ServiceLocator.authRepository.signOut() }) {
+            IconButton(onClick = { scope.launch { NotificationSetup.signOut(context) } }) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign out")
             }
         },
@@ -149,6 +153,21 @@ fun FamilyScreen(profile: UserProfile, family: Family) {
                     }
                     if (member.uid == profile.uid) {
                         IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, contentDescription = "Edit my profile") }
+                    }
+                }
+            }
+            item {
+                Card(onClick = onOpenNotifications, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text("Notifications", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Event reminders, morning summary and family alerts",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

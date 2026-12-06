@@ -88,7 +88,7 @@ class ListDetailViewModel(private val familyId: String, private val listId: Stri
 
     fun add(me: UserProfile, text: String) = launch { repo.addItem(familyId, listId, me, text) }
     fun toggle(item: ListItem) = launch { repo.setDone(familyId, listId, item.id, !item.done) }
-    fun assign(item: ListItem, member: Member?) = launch { repo.assign(familyId, listId, item.id, member) }
+    fun assign(item: ListItem, member: Member?, me: UserProfile) = launch { repo.assign(familyId, listId, item.id, member, me) }
     fun delete(item: ListItem) = launch { repo.deleteItem(familyId, listId, item.id) }
     fun restore(item: ListItem) = launch { repo.restoreItem(familyId, listId, item) }
     fun clearCompleted() = launch { repo.clearCompleted(familyId, listId) }
@@ -189,7 +189,7 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
                         members = members,
                         onToggle = { toggle(item) },
                         onDelete = { deleteWithUndo(item) },
-                        onAssign = { vm.assign(item, it) },
+                        onAssign = { vm.assign(item, it, profile) },
                         modifier = Modifier.animateItem(),
                     )
                 }

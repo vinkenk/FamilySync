@@ -1,5 +1,10 @@
 package com.familyhub.app.ui.home
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -14,7 +19,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.familyhub.app.notifications.NotificationSetup
+import com.familyhub.app.ui.settings.NotificationSettingsScreen
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -45,6 +55,18 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 @Composable
 fun HomeScreen(profile: UserProfile, family: Family) {
     val navController = rememberNavController()
+    val context = LocalContext.current
+
+    // Ask for notification permission once (Android 13+), then run reminders and push.
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    LaunchedEffect(profile.uid, family.id) { NotificationSetup.run(context, family.id) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
     fun openTab(tab: Tab) {
@@ -60,7 +82,8 @@ fun HomeScreen(profile: UserProfile, family: Family) {
             NavigationBar {
                 Tab.entries.forEach { tab ->
                     val selected = destination?.hierarchy?.any { it.route == tab.route } == true ||
-                        (tab == Tab.LISTS && destination?.route?.startsWith("list/") == true)
+                        (tab == Tab.LISTS && destination?.route?.startsWith("list/") == true) ||
+                        (tab == Tab.FAMILY && destination?.route == "notifications")
                     NavigationBarItem(
                         selected = selected,
                         onClick = { openTab(tab) },
@@ -105,7 +128,12 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                 )
             }
             composable(Tab.CHAT.route) { ChatScreen(profile, family.id) }
-            composable(Tab.FAMILY.route) { FamilyScreen(profile, family) }
+            composable(Tab.FAMILY.route) {
+                FamilyScreen(profile, family, onOpenNotifications = { navController.navigate("notifications") })
+            }
+            composable("notifications") {
+                NotificationSettingsScreen(familyId = family.id, onBack = { navController.popBackStack() })
+            }
         }
     }
 }

@@ -60,6 +60,7 @@ class ListsRepository(private val db: FirebaseFirestore) {
             mapOf(
                 "text" to text.trim(),
                 "done" to false,
+                "createdBy" to me.uid,
                 "createdByName" to me.name,
                 "createdAt" to System.currentTimeMillis(),
             ),
@@ -71,11 +72,25 @@ class ListsRepository(private val db: FirebaseFirestore) {
     }
 
     /** Pass null to unassign. */
-    suspend fun assign(fid: String, listId: String, itemId: String, member: Member?) {
+    suspend fun assign(fid: String, listId: String, itemId: String, member: Member?, me: UserProfile) {
         items(fid, listId).document(itemId).update(
-            mapOf<String, Any?>("assigneeId" to member?.uid, "assigneeName" to member?.name.orEmpty()),
+            mapOf<String, Any?>(
+                "assigneeId" to member?.uid,
+                "assigneeName" to member?.name.orEmpty(),
+                "assignedBy" to me.uid,
+                "assignedByName" to me.name,
+            ),
         ).await()
     }
+
+    /** Open items assigned to [uid] across all lists, as (list name, item). For background work. */
+    suspend fun getOpenItemsFor(fid: String, uid: String): List<Pair<String, ListItem>> =
+        lists(fid).get().await().documents.flatMap { listDoc ->
+            items(fid, listDoc.id).whereEqualTo("assigneeId", uid).get().await().documents
+                .map(::toListItem)
+                .filter { !it.done }
+                .map { listDoc.str("name") to it }
+        }
 
     suspend fun deleteItem(fid: String, listId: String, itemId: String) {
         items(fid, listId).document(itemId).delete().await()
@@ -91,6 +106,7 @@ class ListsRepository(private val db: FirebaseFirestore) {
                 "createdAt" to item.createdAt,
                 "assigneeId" to item.assigneeId,
                 "assigneeName" to item.assigneeName,
+                "restored" to true, // so the Cloud Function doesn't announce it again
             ),
         ).await()
     }
