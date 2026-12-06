@@ -47,6 +47,8 @@ is enough for a family, and no credit card is needed.
    Keep the database password somewhere safe.
 2. Open **SQL Editor** → **New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and press
    **Run**. This creates the tables, the security policies and the functions the app calls.
+   If you ran an older `schema.sql` before, run [`supabase/upgrade-security.sql`](supabase/upgrade-security.sql)
+   once instead.
 3. **Authentication** → **Sign In / Providers** → **Email** is on by default. **Confirm email** is on too, which
    means new accounts must click a link in an email before signing in. Leave it on, or turn it off while you test.
 4. **Project Settings** → **API**: copy the **Project URL** and the **anon public** key. The anon key is
