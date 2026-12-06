@@ -175,7 +175,7 @@ private fun CheerBubble(key: Any, text: String, modifier: Modifier = Modifier) {
 }
 
 /** Friendly cheers to pair with "+N ⭐". */
-fun cheer(): String = listOf("Great job!", "Awesome!", "You rock!", "Super star!", "Way to go!", "Nailed it!").random()
+fun cheer(): String = com.familyhub.app.ui.theme.ThemeStore.theme.value.cheers.random()
 
 // ---------------------------------------------------------------- Motion helpers
 
@@ -281,7 +281,7 @@ fun EmojiPicker(options: List<String>, selected: String, onSelect: (String) -> U
 
 /** Floating emojis behind a screen (sign-in, setup). */
 @Composable
-fun BoxScope.FloatingEmojiBackground(emojis: List<String> = listOf("🏡", "⭐", "🎈", "🦊", "📅", "🍕", "🎉", "🐼")) {
+fun BoxScope.FloatingEmojiBackground(emojis: List<String> = com.familyhub.app.ui.theme.LocalKidTheme.current.decorations) {
     val spots = remember {
         listOf(0.05f to 0.08f, 0.8f to 0.05f, 0.88f to 0.35f, 0.02f to 0.45f, 0.75f to 0.7f, 0.1f to 0.82f, 0.5f to 0.92f, 0.45f to 0.02f)
     }

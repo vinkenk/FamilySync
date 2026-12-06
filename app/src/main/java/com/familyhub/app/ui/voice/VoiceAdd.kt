@@ -35,6 +35,10 @@ import com.familyhub.app.ui.components.LocalCelebrate
 import com.familyhub.app.ui.components.bouncy
 import com.familyhub.app.voice.VoiceCommand
 import com.familyhub.app.voice.VoiceParser
+import com.familyhub.app.voice.Speaker
+import com.familyhub.app.voice.VoiceReplies
+import com.familyhub.app.ui.components.cheer
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -61,6 +65,7 @@ fun rememberVoiceAdd(
     onEventAdded: (LocalDate) -> Unit = {},
 ): VoiceAddState {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val celebrate = LocalCelebrate.current
     var command by remember { mutableStateOf<VoiceCommand?>(null) }
     var noSpeech by remember { mutableStateOf(false) }
@@ -68,7 +73,9 @@ fun rememberVoiceAdd(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (result.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) {
-            command = VoiceParser.parse(heard, LocalDate.now())
+            val parsed = VoiceParser.parse(heard, LocalDate.now())
+            command = parsed
+            Speaker.say(context, VoiceReplies.heard(parsed, LocalDate.now()))
         }
     }
     val listen: () -> Unit = {
@@ -90,7 +97,12 @@ fun rememberVoiceAdd(
                 command = null
                 scope.launch {
                     runCatching { saveNewEvent(familyId, familyName, profile, event) }
-                        .onSuccess { celebrate("${event.emoji} Logged!"); onEventAdded(event.date) }
+                        .onSuccess {
+                            val cheer = cheer()
+                            celebrate("${event.emoji} Logged! $cheer")
+                            Speaker.say(context, VoiceReplies.logged(cheer))
+                            onEventAdded(event.date)
+                        }
                 }
             },
         )
@@ -107,7 +119,10 @@ fun rememberVoiceAdd(
                             val repo = ServiceLocator.listsRepository
                             val listId = repo.shoppingListId(familyId)
                             c.items.forEach { repo.addItem(familyId, listId, profile, it) }
-                        }.onSuccess { celebrate("🛒 Added ${c.items.size}!") }
+                        }.onSuccess {
+                            celebrate("🛒 Added ${c.items.size}!")
+                            Speaker.say(context, VoiceReplies.addedToShopping(c.items.size))
+                        }
                     }
                 }) { Text("Add") }
             },

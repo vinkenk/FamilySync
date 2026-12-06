@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.today
 
+import com.familyhub.app.ui.look.ThemePickerDialog
 import com.familyhub.app.ui.voice.SayItButton
 import com.familyhub.app.ui.voice.rememberVoiceAdd
 import androidx.compose.animation.animateContentSize
@@ -165,7 +166,13 @@ fun TodayScreen(
     val (hello, sky) = greeting()
     val voice = rememberVoiceAdd(profile, familyId, familyName)
 
-    ScreenScaffold(title = familyName) { padding ->
+    var pickingTheme by remember { mutableStateOf(false) }
+    if (pickingTheme) ThemePickerDialog(profile, onDismiss = { pickingTheme = false })
+
+    ScreenScaffold(
+        title = familyName,
+        actions = { TextButton(onClick = { pickingTheme = true }) { Text("🎨", fontSize = 22.sp) } },
+    ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),

@@ -1,6 +1,7 @@
 package com.familyhub.app.ui.family
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +69,9 @@ import com.familyhub.app.ui.components.Labeled
 import com.familyhub.app.ui.components.RolePicker
 import com.familyhub.app.ui.components.ScreenScaffold
 import com.familyhub.app.ui.components.StarPill
+import com.familyhub.app.ui.look.ThemePickerDialog
+import com.familyhub.app.ui.theme.ThemeStore
+import com.familyhub.app.voice.Speaker
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -240,6 +245,7 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                     }
                 }
             }
+            item { MyLookCard(profile) }
             item { QuickUnlockCard() }
             item {
                 OutlinedButton(onClick = { confirmLeave = true }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
@@ -365,4 +371,48 @@ private fun QuickUnlockCard() {
             )
         }
     }
+}
+
+/** Each person's own theme, and whether the app talks back. */
+@Composable
+private fun MyLookCard(profile: UserProfile) {
+    val context = LocalContext.current
+    val theme by ThemeStore.theme.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    var talkBack by remember { mutableStateOf(Speaker.isOn(context)) }
+    Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable { picking = true }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(theme.emoji, style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text("My theme: ${theme.label}", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Tap to pick your own colours and pictures",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🔊", style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text("Talk back", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The app says \"Okay, I'm logging it!\" out loud",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = talkBack, onCheckedChange = {
+                    talkBack = it
+                    Speaker.setOn(context, it)
+                    if (it) Speaker.say(context, "Hi! I'll talk back now.")
+                })
+            }
+        }
+    }
+    if (picking) ThemePickerDialog(profile, onDismiss = { picking = false })
 }

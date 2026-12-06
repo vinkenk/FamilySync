@@ -6,6 +6,8 @@ data class UserProfile(
     val name: String,
     val email: String,
     val familyId: String?,
+    /** The kid theme this person picked ("" = not picked yet). */
+    val theme: String = "",
 )
 
 data class Family(

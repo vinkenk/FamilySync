@@ -25,6 +25,7 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             name = doc.str("name"),
             email = doc.str("email"),
             familyId = doc.getString("familyId"),
+            theme = doc.str("theme"),
         )
     }
 
@@ -133,6 +134,11 @@ class FamilyRepository(private val db: FirebaseFirestore) {
             .set(user(uid), mapOf("name" to name.trim()), SetOptions.merge())
             .commit()
             .await()
+    }
+
+    /** Saves the theme a person picked, so it follows them to other phones. */
+    suspend fun setTheme(uid: String, theme: String) {
+        user(uid).set(mapOf("theme" to theme), SetOptions.merge()).await()
     }
 
     suspend fun leaveFamily(fid: String, uid: String) {

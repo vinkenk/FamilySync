@@ -50,7 +50,7 @@ fun LockScreen(name: String) {
     LaunchedEffect(Unit) { unlock() }
 
     Box(Modifier.fillMaxSize().background(FunGradients[0])) {
-        FloatingEmojiBackground(listOf("🔐", "⭐", "🏡", "🦊", "🐼", "🎈"))
+        FloatingEmojiBackground(listOf("🔐") + com.familyhub.app.ui.theme.LocalKidTheme.current.decorations.take(6))
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

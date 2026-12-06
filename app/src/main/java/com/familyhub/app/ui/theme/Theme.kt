@@ -2,14 +2,19 @@ package com.familyhub.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -85,14 +90,12 @@ val AvatarColors = listOf(
     Color(0xFFFF5FA2), Color(0xFF8BC34A), Color(0xFFFFC93C), Color(0xFFA1785C),
 )
 
-/** Bright two-colour gradients for headers and cards, picked by index. */
-val FunGradients: List<Brush> = listOf(
-    listOf(Grape, Bubblegum),
-    listOf(Sunny, Lemon),
-    listOf(Sea, Sky),
-    listOf(Sky, Grape),
-    listOf(Bubblegum, Sunny),
-).map { Brush.linearGradient(it) }
+/** The current theme's two-colour gradients for headers and cards, picked by index. */
+val FunGradients: List<Brush>
+    @Composable @ReadOnlyComposable get() = LocalKidTheme.current.gradients
+
+/** The theme the person on this phone picked. */
+val LocalKidTheme = staticCompositionLocalOf { KidTheme.RAINBOW }
 
 private fun fredoka(base: TextStyle, weight: FontWeight) = base.copy(fontFamily = Fredoka, fontWeight = weight)
 
@@ -126,12 +129,66 @@ private val FunShapes = Shapes(
 @Composable
 fun FamilyHubTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    kidTheme: KidTheme = KidTheme.RAINBOW,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = FunTypography,
-        shapes = FunShapes,
-        content = content,
+    val dark = darkTheme || kidTheme.alwaysDark
+    val colors = when {
+        kidTheme == KidTheme.RAINBOW -> if (dark) DarkColors else LightColors
+        dark -> themedDark(kidTheme)
+        else -> themedLight(kidTheme)
+    }
+    CompositionLocalProvider(LocalKidTheme provides kidTheme) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = FunTypography,
+            shapes = FunShapes,
+            content = content,
+        )
+    }
+}
+
+private val Ink = Color(0xFF221A14)
+
+/** A light colour scheme built from a theme's three colours. */
+private fun themedLight(t: KidTheme): ColorScheme {
+    val bg = t.background
+    return lightColorScheme(
+        primary = t.primary, onPrimary = Color.White,
+        primaryContainer = lerp(t.primary, Color.White, 0.84f), onPrimaryContainer = lerp(t.primary, Color.Black, 0.6f),
+        secondary = t.secondary, onSecondary = Color.White,
+        secondaryContainer = lerp(t.secondary, Color.White, 0.82f), onSecondaryContainer = lerp(t.secondary, Color.Black, 0.65f),
+        tertiary = t.tertiary, onTertiary = Color.White,
+        tertiaryContainer = lerp(t.tertiary, Color.White, 0.82f), onTertiaryContainer = lerp(t.tertiary, Color.Black, 0.65f),
+        background = bg, onBackground = Ink, surface = bg, onSurface = Ink,
+        surfaceVariant = lerp(bg, t.primary, 0.1f), onSurfaceVariant = lerp(Ink, t.primary, 0.3f),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = lerp(bg, t.primary, 0.04f),
+        surfaceContainer = lerp(bg, t.primary, 0.07f),
+        surfaceContainerHigh = lerp(bg, t.primary, 0.1f),
+        surfaceContainerHighest = lerp(bg, t.primary, 0.13f),
+        outline = lerp(Ink, t.primary, 0.4f).copy(alpha = 0.6f),
+    )
+}
+
+/** A dark scheme: Space always, the others when the phone is in dark mode. */
+private fun themedDark(t: KidTheme): ColorScheme {
+    val bg = if (t.alwaysDark) t.background else lerp(t.primary, Color.Black, 0.88f)
+    val text = Color(0xFFEDE7F6)
+    fun light(c: Color) = lerp(c, Color.White, 0.45f)
+    return darkColorScheme(
+        primary = light(t.primary), onPrimary = lerp(t.primary, Color.Black, 0.65f),
+        primaryContainer = lerp(t.primary, Color.Black, 0.35f), onPrimaryContainer = lerp(t.primary, Color.White, 0.85f),
+        secondary = light(t.secondary), onSecondary = lerp(t.secondary, Color.Black, 0.7f),
+        secondaryContainer = lerp(t.secondary, Color.Black, 0.45f), onSecondaryContainer = lerp(t.secondary, Color.White, 0.85f),
+        tertiary = light(t.tertiary), onTertiary = lerp(t.tertiary, Color.Black, 0.7f),
+        tertiaryContainer = lerp(t.tertiary, Color.Black, 0.45f), onTertiaryContainer = lerp(t.tertiary, Color.White, 0.85f),
+        background = bg, onBackground = text, surface = bg, onSurface = text,
+        surfaceVariant = lerp(bg, t.primary, 0.25f), onSurfaceVariant = lerp(text, t.primary, 0.25f),
+        surfaceContainerLowest = lerp(bg, Color.Black, 0.3f),
+        surfaceContainerLow = lerp(bg, t.primary, 0.08f),
+        surfaceContainer = lerp(bg, t.primary, 0.12f),
+        surfaceContainerHigh = lerp(bg, t.primary, 0.16f),
+        surfaceContainerHighest = lerp(bg, t.primary, 0.2f),
     )
 }

@@ -7,6 +7,9 @@ import androidx.fragment.app.FragmentActivity
 import com.familyhub.app.security.AppLock
 import com.familyhub.app.ui.FamilyHubRoot
 import com.familyhub.app.ui.theme.FamilyHubTheme
+import com.familyhub.app.ui.theme.ThemeStore
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 
 /** A FragmentActivity so the face / fingerprint prompt can be shown. */
 class MainActivity : FragmentActivity() {
@@ -14,8 +17,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppLock.onAppStart(this)
+        ThemeStore.load(this)
         setContent {
-            FamilyHubTheme {
+            val kidTheme by ThemeStore.theme.collectAsState()
+            FamilyHubTheme(kidTheme = kidTheme) {
                 FamilyHubRoot()
             }
         }
