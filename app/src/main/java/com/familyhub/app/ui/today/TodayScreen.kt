@@ -1,5 +1,7 @@
 package com.familyhub.app.ui.today
 
+import com.familyhub.app.ui.voice.SayItButton
+import com.familyhub.app.ui.voice.rememberVoiceAdd
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -161,6 +163,7 @@ fun TodayScreen(
     val myStars = me?.stars ?: 0
     val myJobs = lists.flatMap { lw -> lw.items.filter { it.assigneeId == profile.uid && !it.done }.map { lw to it } }
     val (hello, sky) = greeting()
+    val voice = rememberVoiceAdd(profile, familyId, familyName)
 
     ScreenScaffold(title = familyName) { padding ->
         LazyColumn(
@@ -181,6 +184,9 @@ fun TodayScreen(
                     }
                 }
             }
+
+            // 🎤 Say what's coming up instead of typing it
+            item { SayItButton(voice) }
 
             // 💪 My jobs: big, tappable, and they earn stars
             item { SectionHeader("💪", "My jobs", if (myJobs.isEmpty()) null else "${myJobs.size} to do") }

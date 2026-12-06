@@ -18,6 +18,10 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
 - **Notifications**: event reminders (10 min to 1 day before), a morning summary of your day, and
   family alerts for new messages, events, list items and to-dos assigned to you. Each person chooses
   which they get (Family tab → Notifications) and can hide details on the lock screen.
+- **Say it!** 🎤: tap the mic and talk. "I have a math test on March 11, log it", "Dentist next Tuesday at 3pm",
+  "US trip December 25 to January 2, tell our friends we're away" or "We need milk and eggs". The app fills in the
+  event (or shopping items) for you to check, then saves it. Uses the phone's own speech recognition: free, no
+  extra account. Understands English sentences.
 - **Friend families** 🤝: parents link with other families using a friend code. For each event you choose
   🔒 *Just us*, 👀 *Friends see "Away"* (dates only, e.g. "Garcias are away 25 Dec – 2 Jan") or
   🤝 *Friends see everything*. Events can last several days, which is handy for trips.

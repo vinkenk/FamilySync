@@ -42,6 +42,15 @@ class ListsRepository(private val db: FirebaseFirestore) {
             }
         }
 
+    /** The family's first shopping list, made if there isn't one yet. */
+    suspend fun shoppingListId(fid: String): String {
+        val existing = lists(fid).whereEqualTo("type", ListType.SHOPPING.name).limit(1).get().await().documents.firstOrNull()
+        if (existing != null) return existing.id
+        return lists(fid).add(
+            mapOf("name" to "Shopping", "type" to ListType.SHOPPING.name, "emoji" to "🛒", "createdAt" to System.currentTimeMillis()),
+        ).await().id
+    }
+
     suspend fun addList(fid: String, name: String, type: ListType, emoji: String) {
         lists(fid).add(
             mapOf("name" to name.trim(), "type" to type.name, "emoji" to emoji, "createdAt" to System.currentTimeMillis()),

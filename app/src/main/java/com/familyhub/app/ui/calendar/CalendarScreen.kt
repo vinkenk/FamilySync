@@ -77,6 +77,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.Emojis
+import com.familyhub.app.ui.voice.MicFab
+import com.familyhub.app.ui.voice.rememberVoiceAdd
 import com.familyhub.app.data.FamilyEvent
 import com.familyhub.app.data.FriendEvent
 import com.familyhub.app.data.Visibility
@@ -159,19 +161,8 @@ class CalendarViewModel(private val familyId: String, private val familyName: St
     }
 
     fun add(event: NewEvent, me: UserProfile) {
-        val date = event.date
-        val start = LocalDateTime.of(date, event.time ?: LocalTime.MIDNIGHT).atZone(zone).toInstant().toEpochMilli()
-        val end = event.endDate?.takeIf { it.isAfter(date) }?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: 0L
-        viewModelScope.launch {
-            runCatching {
-                repo.addEvent(
-                    familyId, me, event.title, event.notes, start,
-                    allDay = event.time == null, emoji = event.emoji, endMillis = end, visibility = event.visibility,
-                )
-                if (event.visibility != Visibility.PRIVATE) syncFriends()
-            }
-        }
-        select(date)
+        viewModelScope.launch { runCatching { saveNewEvent(familyId, familyName, me, event) } }
+        select(event.date)
     }
 
     fun delete(event: FamilyEvent) {
@@ -211,6 +202,7 @@ fun CalendarScreen(profile: UserProfile, familyId: String, familyName: String, o
     val dayFriends = friendEvents.filter { selected in it.days() }
     val dayShared = shared.filter { selected in it.days() }
     val celebrate = LocalCelebrate.current
+    val voice = rememberVoiceAdd(profile, familyId, familyName, onEventAdded = vm::select)
     val dayEvents = events.filter { selected in it.days() }
 
     ScreenScaffold(
@@ -220,7 +212,10 @@ fun CalendarScreen(profile: UserProfile, familyId: String, familyName: String, o
             IconButton(onClick = { vm.select(LocalDate.now()) }) { Icon(Icons.Filled.Today, contentDescription = "Go to today") }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "Add event") }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MicFab(voice)
+                FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "Add event") }
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -436,26 +431,28 @@ private fun EventCard(event: FamilyEvent, colorIndex: Int, avatarEmoji: String, 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddEventDialog(
+internal fun AddEventDialog(
     initialDate: LocalDate,
     onDismiss: () -> Unit,
     onSave: (NewEvent) -> Unit,
+    /** Filled in from what was said out loud, to check before saving. */
+    initial: NewEvent? = null,
 ) {
-    var title by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf(Emojis.events.first()) }
-    var notes by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(initialDate) }
-    var allDay by remember { mutableStateOf(false) }
-    var time by remember { mutableStateOf(LocalTime.of(9, 0)) }
+    var title by remember { mutableStateOf(initial?.title.orEmpty()) }
+    var emoji by remember { mutableStateOf(initial?.emoji ?: Emojis.events.first()) }
+    var notes by remember { mutableStateOf(initial?.notes.orEmpty()) }
+    var date by remember { mutableStateOf(initial?.date ?: initialDate) }
+    var allDay by remember { mutableStateOf(initial != null && initial.time == null) }
+    var time by remember { mutableStateOf(initial?.time ?: LocalTime.of(9, 0)) }
     var pickDate by remember { mutableStateOf(false) }
-    var endDate by remember { mutableStateOf<LocalDate?>(null) }
+    var endDate by remember { mutableStateOf(initial?.endDate) }
     var pickEnd by remember { mutableStateOf(false) }
-    var visibility by remember { mutableStateOf(Visibility.PRIVATE) }
+    var visibility by remember { mutableStateOf(initial?.visibility ?: Visibility.PRIVATE) }
     var pickTime by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("$emoji New event") },
+        title = { Text(if (initial != null) "🎤 $emoji Is this right?" else "$emoji New event") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
