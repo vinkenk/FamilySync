@@ -13,3 +13,10 @@ app/google-services.json
 
 node_modules/
 tests/rules/
+
+# Never commit signing keys or secrets
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
