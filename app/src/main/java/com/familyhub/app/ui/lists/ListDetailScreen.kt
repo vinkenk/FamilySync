@@ -65,7 +65,17 @@ import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.EmptyState
 import com.familyhub.app.ui.components.ScreenScaffold
-import com.familyhub.app.ui.components.colorIndexOf
+import com.familyhub.app.ui.components.LocalCelebrate
+import com.familyhub.app.ui.components.MemberAvatar
+import com.familyhub.app.ui.components.cheer
+import com.familyhub.app.ui.components.bouncy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.compose.animation.animateColorAsState as animateColor
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -87,7 +97,7 @@ class ListDetailViewModel(private val familyId: String, private val listId: Stri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun add(me: UserProfile, text: String) = launch { repo.addItem(familyId, listId, me, text) }
-    fun toggle(item: ListItem) = launch { repo.setDone(familyId, listId, item.id, !item.done) }
+    fun toggle(item: ListItem, me: UserProfile) = launch { repo.setDone(familyId, listId, item, !item.done, me) }
     fun assign(item: ListItem, member: Member?, me: UserProfile) = launch { repo.assign(familyId, listId, item.id, member, me) }
     fun delete(item: ListItem) = launch { repo.deleteItem(familyId, listId, item.id) }
     fun restore(item: ListItem) = launch { repo.restoreItem(familyId, listId, item) }
@@ -109,6 +119,7 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val celebrate = LocalCelebrate.current
 
     fun submit() {
         // Several items at once: "milk, eggs, bread"
@@ -118,7 +129,11 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
 
     fun toggle(item: ListItem) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        vm.toggle(item)
+        vm.toggle(item, profile)
+        if (!item.done) {
+            val openLeft = items.orEmpty().count { !it.done && it.id != item.id }
+            celebrate(if (openLeft == 0) "🎉 List complete! +${item.stars} ⭐" else "+${item.stars} ⭐ ${cheer()}")
+        }
     }
 
     fun deleteWithUndo(item: ListItem) {
@@ -133,7 +148,7 @@ fun ListDetailScreen(profile: UserProfile, familyId: String, listId: String, onB
     val shown = if (onlyMine) all.filter { it.assigneeId == profile.uid } else all
 
     ScreenScaffold(
-        title = list?.name ?: "",
+        title = list?.let { "${it.displayEmoji} ${it.name}" } ?: "",
         snackbarHostState = snackbar,
         navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
@@ -260,15 +275,16 @@ private fun SwipeableItemRow(
 private fun ItemRow(item: ListItem, members: List<Member>, onToggle: () -> Unit, onAssign: (Member?) -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = item.done, onCheckedChange = { onToggle() })
+        BigCheck(checked = item.done, onToggle = onToggle)
         Column(Modifier.weight(1f)) {
             Text(
                 item.text,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 textDecoration = if (item.done) TextDecoration.LineThrough else null,
                 color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
             val who = buildList {
+                if (!item.done) add("⭐".repeat(item.stars.coerceIn(1, 5)))
                 if (item.assigneeName.isNotBlank()) add("For ${item.assigneeName}")
                 if (item.createdByName.isNotBlank()) add("added by ${item.createdByName}")
             }.joinToString(" · ")
@@ -279,7 +295,7 @@ private fun ItemRow(item: ListItem, members: List<Member>, onToggle: () -> Unit,
         Box {
             IconButton(onClick = { menuOpen = true }) {
                 if (item.assigneeId != null) {
-                    Avatar(item.assigneeName, members.colorIndexOf(item.assigneeId), size = 28.dp)
+                    MemberAvatar(members, item.assigneeId, item.assigneeName, size = 32.dp)
                 } else {
                     Icon(Icons.Filled.PersonAddAlt, contentDescription = "Assign to someone")
                 }
@@ -288,7 +304,7 @@ private fun ItemRow(item: ListItem, members: List<Member>, onToggle: () -> Unit,
                 members.forEach { m ->
                     DropdownMenuItem(
                         text = { Text(m.name) },
-                        leadingIcon = { Avatar(m.name, m.colorIndex, size = 24.dp) },
+                        leadingIcon = { Avatar(m.name, m.colorIndex, size = 28.dp, emoji = m.emoji) },
                         onClick = { onAssign(m); menuOpen = false },
                     )
                 }
@@ -301,5 +317,27 @@ private fun ItemRow(item: ListItem, members: List<Member>, onToggle: () -> Unit,
                 }
             }
         }
+    }
+}
+
+/** A big round, bouncy tick button that's easy for small fingers. */
+@Composable
+private fun BigCheck(checked: Boolean, onToggle: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val bg by animateColor(
+        if (checked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant,
+        label = "check",
+    )
+    Box(
+        Modifier
+            .padding(8.dp)
+            .bouncy(press)
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(interactionSource = press, indication = null, onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) Text("✓", color = Color.White, fontSize = 20.sp)
     }
 }

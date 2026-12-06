@@ -43,9 +43,13 @@ service cloud.firestore {
           get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.familyId == fid
         );
         allow update, delete: if signedIn() && request.auth.uid == uid;
+        // Ticking off someone else's job can move stars on their member doc,
+        // so other members may change the stars field and nothing else.
+        allow update: if isMember(fid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stars']);
       }
 
-      // Calendar events, lists (and their items) and chat messages: any member.
+      // Calendar events, lists (and their items), chat messages and rewards: any member.
       match /{collection}/{document=**} {
         allow read, write: if collection != 'members' && isMember(fid);
       }

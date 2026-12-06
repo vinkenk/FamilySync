@@ -32,9 +32,21 @@ import androidx.compose.ui.unit.sp
 import com.familyhub.app.data.Role
 import com.familyhub.app.ui.theme.AvatarColors
 
-/** Circle with a person's initials. */
+/** Circle with a person's animal emoji, or their initials if they haven't picked one. */
 @Composable
-fun Avatar(name: String, colorIndex: Int, size: Dp = 40.dp) {
+fun Avatar(name: String, colorIndex: Int, size: Dp = 40.dp, emoji: String = "") {
+    if (emoji.isNotEmpty()) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(AvatarColors[Math.floorMod(colorIndex, AvatarColors.size)].copy(alpha = 0.25f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(emoji, fontSize = (size.value * 0.55f).sp)
+        }
+        return
+    }
     val initials = name.trim().split(Regex("\\s+"))
         .filter { it.isNotEmpty() }
         .take(2)
@@ -108,3 +120,13 @@ fun ErrorText(message: String?) {
 /** Lookup of avatar colour index by uid, defaulting to 0 for unknown people. */
 fun List<com.familyhub.app.data.Member>.colorIndexOf(uid: String?): Int =
     firstOrNull { it.uid == uid }?.colorIndex ?: 0
+
+fun List<com.familyhub.app.data.Member>.emojiOf(uid: String?): String =
+    firstOrNull { it.uid == uid }?.emoji.orEmpty()
+
+/** Avatar for a family member looked up by uid. */
+@Composable
+fun MemberAvatar(members: List<com.familyhub.app.data.Member>, uid: String?, fallbackName: String, size: Dp = 40.dp) {
+    val m = members.firstOrNull { it.uid == uid }
+    Avatar(m?.name ?: fallbackName, m?.colorIndex ?: 0, size, m?.emoji.orEmpty())
+}

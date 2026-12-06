@@ -57,7 +57,17 @@ import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.EmptyState
 import com.familyhub.app.ui.components.ScreenScaffold
+import com.familyhub.app.ui.components.bouncy
 import com.familyhub.app.ui.components.colorIndexOf
+import com.familyhub.app.ui.components.emojiOf
+import com.familyhub.app.ui.theme.AvatarColors
+import com.familyhub.app.data.Emojis
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -112,7 +122,7 @@ fun ChatScreen(profile: UserProfile, familyId: String) {
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     val haptics = LocalHapticFeedback.current
 
-    ScreenScaffold(title = "Family chat") { padding ->
+    ScreenScaffold(title = "💬 Family chat") { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             val current = messages
             Box(Modifier.weight(1f)) {
@@ -130,6 +140,7 @@ fun ChatScreen(profile: UserProfile, familyId: String) {
                                 message = message,
                                 myUid = profile.uid,
                                 colorIndex = members.colorIndexOf(message.senderId),
+                                avatarEmoji = members.emojiOf(message.senderId),
                                 onDoubleTap = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     vm.react(message, REACTIONS.first(), profile.uid)
@@ -143,6 +154,24 @@ fun ChatScreen(profile: UserProfile, familyId: String) {
                             )
                         }
                     }
+                }
+            }
+            // Tap a sticker to send it straight away.
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(Emojis.stickers) { sticker ->
+                    val press = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier
+                            .bouncy(press)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(interactionSource = press, indication = null) { vm.send(profile, sticker) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(sticker, fontSize = 24.sp) }
                 }
             }
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -203,6 +232,7 @@ private fun MessageBubble(
     message: Message,
     myUid: String,
     colorIndex: Int,
+    avatarEmoji: String,
     onDoubleTap: () -> Unit,
     onLongPress: () -> Unit,
     onReactionClick: (String) -> Unit,
@@ -216,7 +246,7 @@ private fun MessageBubble(
         verticalAlignment = Alignment.Bottom,
     ) {
         if (!mine) {
-            Avatar(message.senderName, colorIndex, size = 32.dp)
+            Avatar(message.senderName, colorIndex, size = 36.dp, emoji = avatarEmoji)
             Spacer(Modifier.size(8.dp))
         }
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
@@ -228,8 +258,15 @@ private fun MessageBubble(
                     modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
                 )
             }
-            Surface(
-                color = if (mine) colors.primaryContainer else colors.surfaceVariant,
+            if (isOnlyEmoji(message.text)) {
+                // Emoji-only messages show big, without a bubble.
+                Text(
+                    message.text,
+                    fontSize = 44.sp,
+                    modifier = Modifier.combinedClickable(onClick = {}, onDoubleClick = onDoubleTap, onLongClick = onLongPress),
+                )
+            } else Surface(
+                color = if (mine) colors.primaryContainer else AvatarColors[Math.floorMod(colorIndex, AvatarColors.size)].copy(alpha = 0.18f),
                 shape = RoundedCornerShape(
                     topStart = 16.dp,
                     topEnd = 16.dp,
@@ -263,4 +300,10 @@ private fun MessageBubble(
             }
         }
     }
+}
+
+/** True for short messages made only of emoji (no letters, digits or punctuation). */
+private fun isOnlyEmoji(text: String): Boolean {
+    val t = text.trim()
+    return t.isNotEmpty() && t.length <= 12 && t.none { it.isLetterOrDigit() || it in ".,!?" }
 }

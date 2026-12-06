@@ -1,6 +1,8 @@
 package com.familyhub.app.ui.auth
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import com.familyhub.app.ui.components.FloatingEmojiBackground
+import com.familyhub.app.ui.components.WigglyEmoji
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -95,6 +100,16 @@ class AuthViewModel : ViewModel() {
 
 @Composable
 fun AuthScreen(vm: AuthViewModel = viewModel()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.background),
+                ),
+            ),
+    ) {
+    FloatingEmojiBackground()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -105,8 +120,9 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(48.dp))
-        Text("FamilySync", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(32.dp))
+        WigglyEmoji("🏡", fontSize = 72)
+        Text("FamilySync", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
         Text(
             "Calendar, lists and chat for your whole family",
             style = MaterialTheme.typography.bodyLarge,
@@ -144,7 +160,7 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
         ErrorText(vm.error)
         vm.info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
-        Button(onClick = vm::submit, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = vm::submit, enabled = !vm.busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             if (vm.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (vm.isSignUp) "Create account" else "Sign in")
         }
         TextButton(onClick = { vm.isSignUp = !vm.isSignUp }) {
@@ -153,5 +169,6 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
         if (!vm.isSignUp) {
             TextButton(onClick = vm::resetPassword, enabled = !vm.busy) { Text("Forgot password?") }
         }
+    }
     }
 }

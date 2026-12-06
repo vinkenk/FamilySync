@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,17 +67,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.familyhub.app.data.Emojis
 import com.familyhub.app.data.FamilyEvent
 import com.familyhub.app.data.Member
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.ScreenScaffold
+import com.familyhub.app.ui.components.EmojiPicker
+import com.familyhub.app.ui.components.Labeled
+import com.familyhub.app.ui.components.LocalCelebrate
 import com.familyhub.app.ui.components.colorIndexOf
+import com.familyhub.app.ui.components.emojiOf
 import com.familyhub.app.ui.theme.AvatarColors
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -134,10 +143,10 @@ class CalendarViewModel(private val familyId: String) : ViewModel() {
         _month.value = YearMonth.from(date)
     }
 
-    fun add(me: UserProfile, title: String, notes: String, date: LocalDate, time: LocalTime?) {
+    fun add(me: UserProfile, title: String, notes: String, date: LocalDate, time: LocalTime?, emoji: String) {
         val start = LocalDateTime.of(date, time ?: LocalTime.MIDNIGHT).atZone(zone).toInstant().toEpochMilli()
         viewModelScope.launch {
-            runCatching { repo.addEvent(familyId, me, title, notes, start, allDay = time == null) }
+            runCatching { repo.addEvent(familyId, me, title, notes, start, allDay = time == null, emoji = emoji) }
         }
         select(date)
     }
@@ -158,10 +167,11 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
     var toDelete by remember { mutableStateOf<FamilyEvent?>(null) }
 
     // Each day's dot takes the colour of whoever added its first event.
-    val dayColors = remember(events, members) {
+    val dayEmojis = remember(events) {
         events.groupBy { it.startMillis.toLocalDateTime().toLocalDate() }
-            .mapValues { (_, dayEvents) -> members.colorIndexOf(dayEvents.first().createdBy) }
+            .mapValues { (_, dayEvents) -> dayEvents.first().emoji }
     }
+    val celebrate = LocalCelebrate.current
     val dayEvents = events.filter { it.startMillis.toLocalDateTime().toLocalDate() == selected }
 
     ScreenScaffold(
@@ -179,7 +189,7 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                MonthGrid(month, selected, dayColors, onSelect = vm::select, onChangeMonth = vm::changeMonth)
+                MonthGrid(month, selected, dayEmojis, onSelect = vm::select, onChangeMonth = vm::changeMonth)
             }
             item {
                 Text(
@@ -197,7 +207,13 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
                 }
             }
             items(dayEvents, key = { it.id }) { event ->
-                EventCard(event, members.colorIndexOf(event.createdBy), onDelete = { toDelete = event }, modifier = Modifier.animateItem())
+                EventCard(
+                    event,
+                    members.colorIndexOf(event.createdBy),
+                    members.emojiOf(event.createdBy),
+                    onDelete = { toDelete = event },
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
     }
@@ -206,9 +222,10 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
         AddEventDialog(
             initialDate = selected,
             onDismiss = { showAdd = false },
-            onSave = { title, notes, date, time ->
-                vm.add(profile, title, notes, date, time)
+            onSave = { title, notes, date, time, emoji ->
+                vm.add(profile, title, notes, date, time, emoji)
                 showAdd = false
+                celebrate("$emoji Added!")
             },
         )
     }
@@ -227,7 +244,7 @@ fun CalendarScreen(profile: UserProfile, familyId: String) {
 private fun MonthGrid(
     month: YearMonth,
     selected: LocalDate,
-    dayColors: Map<LocalDate, Int>,
+    dayEmojis: Map<LocalDate, String>,
     onSelect: (LocalDate) -> Unit,
     onChangeMonth: (Long) -> Unit,
 ) {
@@ -289,7 +306,7 @@ private fun MonthGrid(
                 cells.chunked(7).forEach { week ->
                     Row {
                         week.forEach { date ->
-                            DayCell(date, date == selected, date == today, date?.let { dayColors[it] }, onSelect)
+                            DayCell(date, date == selected, date == today, date?.let { dayEmojis[it] }, onSelect)
                         }
                         repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
                     }
@@ -304,7 +321,7 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(
     date: LocalDate?,
     isSelected: Boolean,
     isToday: Boolean,
-    eventColorIndex: Int?,
+    eventEmoji: String?,
     onSelect: (LocalDate) -> Unit,
 ) {
     Box(
@@ -325,40 +342,32 @@ private fun androidx.compose.foundation.layout.RowScope.DayCell(
         ) {
             Text(
                 date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelLarge,
                 color = if (isSelected) colors.onPrimary else colors.onSurface,
                 fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
             )
-            Box(
-                Modifier
-                    .padding(top = 2.dp)
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            eventColorIndex == null -> Color.Transparent
-                            isSelected -> colors.onPrimary
-                            else -> AvatarColors[Math.floorMod(eventColorIndex, AvatarColors.size)]
-                        },
-                    ),
-            )
+            Text(eventEmoji ?: " ", fontSize = 11.sp, lineHeight = 12.sp)
         }
     }
 }
 
 @Composable
-private fun EventCard(event: FamilyEvent, colorIndex: Int, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+private fun EventCard(event: FamilyEvent, colorIndex: Int, avatarEmoji: String, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     val time = if (event.allDay) "All day" else event.startMillis.toLocalDateTime().toLocalTime()
         .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-    Card(modifier.fillMaxWidth()) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = AvatarColors[Math.floorMod(colorIndex, AvatarColors.size)].copy(alpha = 0.15f)),
+    ) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(event.createdByName, colorIndex, size = 32.dp)
+            Text(event.emoji, fontSize = 34.sp)
             Spacer(Modifier.width(12.dp))
             Text(time, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(72.dp))
             Column(Modifier.weight(1f)) {
                 Text(event.title, style = MaterialTheme.typography.titleMedium)
                 if (event.notes.isNotBlank()) Text(event.notes, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Added by ${event.createdByName}",
+                    "Added by ${event.createdByName} ${avatarEmoji}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -373,9 +382,10 @@ private fun EventCard(event: FamilyEvent, colorIndex: Int, onDelete: () -> Unit,
 private fun AddEventDialog(
     initialDate: LocalDate,
     onDismiss: () -> Unit,
-    onSave: (title: String, notes: String, date: LocalDate, time: LocalTime?) -> Unit,
+    onSave: (title: String, notes: String, date: LocalDate, time: LocalTime?, emoji: String) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
+    var emoji by remember { mutableStateOf(Emojis.events.first()) }
     var notes by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(initialDate) }
     var allDay by remember { mutableStateOf(false) }
@@ -385,9 +395,13 @@ private fun AddEventDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New event") },
+        title = { Text("$emoji New event") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                Labeled("Pick a picture") { EmojiPicker(Emojis.events, emoji, onSelect = { emoji = it }, size = 40.dp) }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -416,7 +430,7 @@ private fun AddEventDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title, notes, date, if (allDay) null else time) }, enabled = title.isNotBlank()) {
+            TextButton(onClick = { onSave(title, notes, date, if (allDay) null else time, emoji) }, enabled = title.isNotBlank()) {
                 Text("Save")
             }
         },

@@ -31,7 +31,28 @@ data class Member(
     val name: String,
     val role: Role,
     val colorIndex: Int,
+    /** Animal avatar, e.g. "🦊". Empty = show initials. */
+    val emoji: String = "",
+    /** Stars earned by finishing jobs, spent on rewards. */
+    val stars: Int = 0,
 )
+
+/** Something stars can be swapped for (families/{fid}/rewards/{id}). */
+data class Reward(
+    val id: String,
+    val title: String,
+    val emoji: String,
+    val cost: Int,
+)
+
+/** Emoji choices used across the app. */
+object Emojis {
+    val avatars = listOf("🦁", "🐼", "🦊", "🐸", "🦄", "🐙", "🐯", "🐨", "🐵", "🐧", "🦖", "🐝", "🐶", "🐱", "🐰", "🐻", "🐳", "🦉", "🐢", "🦋")
+    val events = listOf("📅", "🎂", "⚽", "🏊", "🎹", "🏫", "🦷", "🩺", "🎉", "✈️", "🏕️", "🎬", "🍕", "🛒", "🎨", "📚", "🐶", "💼")
+    val lists = listOf("🛒", "✅", "🧹", "🧺", "🍳", "🐾", "🌱", "📚", "🎒", "🎁", "🧸", "🚗")
+    val rewards = listOf("🍦", "🎮", "📺", "🍕", "🎬", "🧸", "🛝", "🍫", "🎨", "🌙", "🚲", "💰")
+    val stickers = listOf("👍", "❤️", "😂", "🎉", "🥳", "😍", "🍕", "🏠", "👋", "🙏", "😴", "🤗")
+}
 
 /** A calendar entry (families/{fid}/events/{id}). */
 data class FamilyEvent(
@@ -42,6 +63,7 @@ data class FamilyEvent(
     val allDay: Boolean,
     val createdBy: String,
     val createdByName: String,
+    val emoji: String = "📅",
 )
 
 enum class ListType(val label: String) {
@@ -59,7 +81,10 @@ data class FamilyList(
     val name: String,
     val type: ListType,
     val createdAt: Long,
-)
+    val emoji: String = "",
+) {
+    val displayEmoji: String get() = emoji.ifEmpty { if (type == ListType.SHOPPING) "🛒" else "✅" }
+}
 
 /** One line of a list (families/{fid}/lists/{listId}/items/{id}). */
 data class ListItem(
@@ -70,6 +95,10 @@ data class ListItem(
     val createdAt: Long,
     val assigneeId: String? = null,
     val assigneeName: String = "",
+    /** Stars earned by whoever ticks it off. */
+    val stars: Int = 1,
+    /** Who ticked it off, so un-ticking takes their star back. */
+    val doneBy: String? = null,
 )
 
 /** A family chat message (families/{fid}/messages/{id}). */

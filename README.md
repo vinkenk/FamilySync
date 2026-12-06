@@ -1,6 +1,10 @@
 # FamilySync
 
-An Android app that keeps a family organised in one place:
+An Android app that keeps a family organised in one place, and is fun enough that kids want to use it:
+bright colours, a rounded friendly font, animal avatars, emoji everywhere, confetti and stars.
+
+- **Stars & rewards** ⭐: tick off a job and earn stars (with confetti!). A star chart shows who's on top 👑,
+  and parents add rewards (🍦 ice cream, 🎮 game time…) that kids swap their stars for.
 
 - **Today dashboard**: a greeting, family avatars, the next 7 days of events, to-dos assigned to you
   (tick them off right there), progress bars for every list, and the latest messages.
@@ -101,11 +105,12 @@ app/src/main/java/com/familyhub/app/
 users/{uid}                         name, email, familyId, fcmTokens[], notify{messages,events,lists,assigned}
 invites/{code}                      familyId
 families/{fid}                      name, inviteCode, ownerId, createdAt
-  members/{uid}                     name, role, colorIndex, joinedAt, inviteCode?
-  events/{id}                       title, notes, startMillis, allDay, createdBy, createdByName
-  lists/{id}                        name, type (SHOPPING|TODO), createdAt
+  members/{uid}                     name, role, emoji, stars, colorIndex, joinedAt, inviteCode?
+  rewards/{id}                      title, emoji, cost
+  events/{id}                       title, notes, emoji, startMillis, allDay, createdBy, createdByName
+  lists/{id}                        name, type (SHOPPING|TODO), emoji, createdAt
     items/{id}                      text, done, createdBy, createdByName, createdAt,
-                                    assigneeId?, assigneeName, assignedBy?, assignedByName?
+                                    assigneeId?, assigneeName, assignedBy?, assignedByName?, stars, doneBy?
   messages/{id}                     text, senderId, senderName, sentAt, reactions {emoji: [uid]}
 ```
 
@@ -118,3 +123,8 @@ themselves to a family when they present its invite code.
 - Due dates and repeating chores
 - Recurring events and reminders
 - Google sign-in
+
+## Credits
+
+The [Fredoka](https://github.com/hafontia/Fredoka-One) font is used under the SIL Open Font License
+(see [`licenses/Fredoka-OFL.txt`](licenses/Fredoka-OFL.txt)).

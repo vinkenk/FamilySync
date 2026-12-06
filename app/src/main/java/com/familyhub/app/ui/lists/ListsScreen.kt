@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -36,15 +37,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.familyhub.app.data.Emojis
 import com.familyhub.app.data.FamilyList
 import com.familyhub.app.data.ListType
 import com.familyhub.app.data.ListWithItems
 import com.familyhub.app.data.ServiceLocator
+import com.familyhub.app.ui.components.EmojiPicker
 import com.familyhub.app.ui.components.EmptyState
+import com.familyhub.app.ui.components.Labeled
+import com.familyhub.app.ui.theme.AvatarColors
 import com.familyhub.app.ui.components.ScreenScaffold
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,8 +66,8 @@ class ListsViewModel(private val familyId: String) : ViewModel() {
     val lists: StateFlow<List<ListWithItems>?> = repo.observeAllLists(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun add(name: String, type: ListType) {
-        viewModelScope.launch { runCatching { repo.addList(familyId, name, type) } }
+    fun add(name: String, type: ListType, emoji: String) {
+        viewModelScope.launch { runCatching { repo.addList(familyId, name, type, emoji) } }
     }
 
     fun delete(list: FamilyList) {
@@ -79,14 +88,14 @@ fun ListsScreen(familyId: String, onOpenList: (String) -> Unit) {
     var toDelete by remember { mutableStateOf<FamilyList?>(null) }
 
     ScreenScaffold(
-        title = "Lists",
+        title = "Lists & jobs",
         floatingActionButton = {
             FloatingActionButton(onClick = { showAdd = true }) { Icon(Icons.Filled.Add, contentDescription = "New list") }
         },
     ) { padding ->
         val current = lists
         if (current != null && current.isEmpty()) {
-            EmptyState("No lists yet. Tap + to start a shopping or to-do list.", Modifier.padding(padding))
+            EmptyState("📝 No lists yet. Tap + to start a shopping list or a chores list!", Modifier.padding(padding))
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
@@ -95,19 +104,32 @@ fun ListsScreen(familyId: String, onOpenList: (String) -> Unit) {
             ) {
                 items(current.orEmpty(), key = { it.list.id }) { entry ->
                     val list = entry.list
-                    Card(onClick = { onOpenList(list.id) }, modifier = Modifier.fillMaxWidth().animateItem()) {
+                    val tint = AvatarColors[Math.floorMod(list.name.hashCode(), AvatarColors.size)]
+                    Card(
+                        onClick = { onOpenList(list.id) },
+                        modifier = Modifier.fillMaxWidth().animateItem(),
+                        colors = CardDefaults.cardColors(containerColor = tint.copy(alpha = 0.16f)),
+                    ) {
                         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(list.type.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(list.displayEmoji, fontSize = 36.sp)
                             Column(
                                 Modifier
                                     .weight(1f)
                                     .padding(horizontal = 16.dp, vertical = 16.dp),
                             ) {
-                                Text(list.name, style = MaterialTheme.typography.titleMedium)
-                                val summary = if (entry.items.isEmpty()) "Empty" else "${entry.doneCount} of ${entry.items.size} done"
+                                Text(list.name, style = MaterialTheme.typography.titleLarge)
+                                val summary = when {
+                                    entry.items.isEmpty() -> "Empty"
+                                    entry.doneCount == entry.items.size -> "All done! 🎉"
+                                    else -> "${entry.doneCount} of ${entry.items.size} done"
+                                }
                                 Text("${list.type.label} · $summary", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (entry.items.isNotEmpty()) {
-                                    LinearProgressIndicator(progress = { entry.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                                    LinearProgressIndicator(
+                                        progress = { entry.progress },
+                                        color = tint,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(10.dp).clip(RoundedCornerShape(5.dp)),
+                                    )
                                 }
                             }
                             IconButton(onClick = { toDelete = list }) { Icon(Icons.Filled.Delete, contentDescription = "Delete list") }
@@ -121,15 +143,16 @@ fun ListsScreen(familyId: String, onOpenList: (String) -> Unit) {
     if (showAdd) {
         var name by remember { mutableStateOf("") }
         var type by remember { mutableStateOf(ListType.SHOPPING) }
+        var emoji by remember { mutableStateOf("🛒") }
         AlertDialog(
             onDismissRequest = { showAdd = false },
-            title = { Text("New list") },
+            title = { Text("$emoji New list") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Name (e.g. Groceries, Chores)") },
+                        label = { Text("Name (e.g. Groceries, Sam's chores)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
@@ -137,17 +160,21 @@ fun ListsScreen(familyId: String, onOpenList: (String) -> Unit) {
                         ListType.entries.forEach { t ->
                             FilterChip(
                                 selected = t == type,
-                                onClick = { type = t },
+                                onClick = {
+                                    type = t
+                                    emoji = if (t == ListType.SHOPPING) "🛒" else "🧹"
+                                },
                                 label = { Text(t.label) },
                                 leadingIcon = { Icon(t.icon(), contentDescription = null) },
                             )
                             androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
                         }
                     }
+                    Labeled("Pick a picture") { EmojiPicker(Emojis.lists, emoji, onSelect = { emoji = it }, size = 40.dp) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.add(name, type); showAdd = false }, enabled = name.isNotBlank()) { Text("Create") }
+                TextButton(onClick = { vm.add(name, type, emoji); showAdd = false }, enabled = name.isNotBlank()) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } },
         )

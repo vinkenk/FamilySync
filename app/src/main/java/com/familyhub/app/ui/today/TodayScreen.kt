@@ -1,37 +1,48 @@
 package com.familyhub.app.ui.today
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AddShoppingCart
-import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -41,12 +52,20 @@ import com.familyhub.app.data.ListItem
 import com.familyhub.app.data.ListWithItems
 import com.familyhub.app.data.Member
 import com.familyhub.app.data.Message
+import com.familyhub.app.data.Reward
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.ui.components.Avatar
+import com.familyhub.app.ui.components.GradientBanner
+import com.familyhub.app.ui.components.LocalCelebrate
+import com.familyhub.app.ui.components.MemberAvatar
 import com.familyhub.app.ui.components.ScreenScaffold
-import com.familyhub.app.ui.components.colorIndexOf
-import com.familyhub.app.ui.lists.icon
+import com.familyhub.app.ui.components.StarPill
+import com.familyhub.app.ui.components.bouncy
+import com.familyhub.app.ui.components.cheer
+import com.familyhub.app.ui.theme.AvatarColors
+import com.familyhub.app.ui.theme.FunGradients
+import com.familyhub.app.ui.theme.StarGold
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -63,6 +82,7 @@ import java.util.Locale
 class TodayViewModel(private val familyId: String) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     private val listsRepo = ServiceLocator.listsRepository
+    private val familyRepo = ServiceLocator.familyRepository
 
     /** Events from today through the next 7 days. */
     val upcoming: StateFlow<List<FamilyEvent>> = ServiceLocator.calendarRepository
@@ -79,18 +99,24 @@ class TodayViewModel(private val familyId: String) : ViewModel() {
     val latestMessages: StateFlow<List<Message>> = ServiceLocator.chatRepository.observeMessages(familyId, limit = 3)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val members: StateFlow<List<Member>> = ServiceLocator.familyRepository.members(familyId)
+    val members: StateFlow<List<Member>> = familyRepo.members(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun toggle(listId: String, item: ListItem) {
-        viewModelScope.launch { runCatching { listsRepo.setDone(familyId, listId, item.id, !item.done) } }
+    val rewards: StateFlow<List<Reward>> = familyRepo.observeRewards(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun complete(listId: String, item: ListItem, me: UserProfile) {
+        viewModelScope.launch { runCatching { listsRepo.setDone(familyId, listId, item, true, me) } }
     }
+
+    suspend fun redeem(me: UserProfile, reward: Reward): Boolean =
+        runCatching { familyRepo.redeem(familyId, me, reward) }.getOrDefault(false)
 }
 
-private fun greeting(): String = when (LocalTime.now().hour) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    else -> "Good evening"
+private fun greeting(): Pair<String, String> = when (LocalTime.now().hour) {
+    in 5..11 -> "Good morning" to "🌞"
+    in 12..17 -> "Good afternoon" to "🌈"
+    else -> "Good evening" to "🌙"
 }
 
 private fun dayLabel(date: LocalDate): String {
@@ -117,114 +143,240 @@ fun TodayScreen(
     val lists by vm.lists.collectAsStateWithLifecycle()
     val messages by vm.latestMessages.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
-    val haptics = LocalHapticFeedback.current
+    val rewards by vm.rewards.collectAsStateWithLifecycle()
+    val celebrate = LocalCelebrate.current
+    val scope = rememberCoroutineScope()
+    var confirmReward by remember { mutableStateOf<Reward?>(null) }
 
-    val myItems = lists.flatMap { lw -> lw.items.filter { it.assigneeId == profile.uid && !it.done }.map { lw.list.id to it } }
+    val me = members.firstOrNull { it.uid == profile.uid }
+    val myStars = me?.stars ?: 0
+    val myJobs = lists.flatMap { lw -> lw.items.filter { it.assigneeId == profile.uid && !it.done }.map { lw to it } }
+    val (hello, sky) = greeting()
 
     ScreenScaffold(title = familyName) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            // 👋 Hello banner with my stars
             item {
-                Column {
-                    Text("${greeting()}, ${profile.name.substringBefore(' ')}!", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                GradientBanner(brush = FunGradients[0], emoji = me?.emoji?.ifEmpty { null } ?: sky) {
+                    Column {
+                        Text("$hello, ${profile.name.substringBefore(' ')}!", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Text(
+                            LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                            color = Color.White.copy(alpha = 0.9f),
+                        )
+                        StarPill(myStars, big = true, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
+            }
+
+            // 💪 My jobs: big, tappable, and they earn stars
+            item { SectionHeader("💪", "My jobs", if (myJobs.isEmpty()) null else "${myJobs.size} to do") }
+            if (myJobs.isEmpty()) {
+                item {
+                    FunEmptyCard("🏖️", "No jobs for you right now. Enjoy!")
+                }
+            } else {
+                items(myJobs, key = { (_, item) -> item.id }) { (lw, item) ->
+                    JobCard(
+                        emoji = lw.list.displayEmoji,
+                        text = item.text,
+                        listName = lw.list.name,
+                        stars = item.stars,
+                        colorIndex = item.text.length,
+                        onDone = {
+                            vm.complete(lw.list.id, item, profile)
+                            celebrate("+${item.stars} ⭐ ${cheer()}")
+                        },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(members, key = { it.uid }) { m ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp)) {
-                            Avatar(m.name, m.colorIndex, size = 48.dp)
-                            Text(m.name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = onOpenCalendar, label = { Text("Event") }, leadingIcon = { Icon(Icons.Filled.EventAvailable, null) })
-                    AssistChip(onClick = onOpenLists, label = { Text("Lists") }, leadingIcon = { Icon(Icons.Filled.AddShoppingCart, null) })
-                    AssistChip(onClick = onOpenChat, label = { Text("Message") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, null) })
-                }
+
+            // 🏆 Star chart
+            if (members.isNotEmpty()) {
+                item { SectionHeader("🏆", "Star chart", null) }
+                item { StarChart(members, profile.uid) }
             }
 
-            item {
-                DashboardCard("Coming up", onClick = onOpenCalendar) {
-                    if (upcoming.isEmpty()) {
-                        Muted("Nothing in the next 7 days.")
-                    } else {
-                        upcoming.take(5).forEach { event ->
-                            val start = Instant.ofEpochMilli(event.startMillis).atZone(ZoneId.systemDefault())
-                            val time = if (event.allDay) "All day" else start.toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                                Avatar(event.createdByName, members.colorIndexOf(event.createdBy), size = 28.dp)
-                                Column(Modifier.padding(start = 12.dp)) {
-                                    Text(event.title, style = MaterialTheme.typography.bodyLarge)
-                                    Muted("${dayLabel(start.toLocalDate())} · $time")
-                                }
-                            }
+            // 🎁 Rewards
+            if (rewards.isNotEmpty()) {
+                item { SectionHeader("🎁", "Rewards", "You have ⭐ $myStars") }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(rewards, key = { it.id }) { reward ->
+                            RewardCard(reward, myStars, onClick = { confirmReward = reward })
                         }
                     }
                 }
             }
 
+            // 📅 Coming up
+            item { SectionHeader("📅", "Coming up", null, onMore = onOpenCalendar) }
+            if (upcoming.isEmpty()) {
+                item { FunEmptyCard("🌤️", "Nothing planned this week.") }
+            } else {
+                items(upcoming.take(5), key = { it.id }) { event -> EventRow(event, members, onOpenCalendar) }
+            }
+
+            // 📝 Lists
+            if (lists.isNotEmpty()) {
+                item { SectionHeader("📝", "Lists", null, onMore = onOpenLists) }
+                items(lists, key = { "list-" + it.list.id }) { lw -> ListProgressRow(lw, onClick = { onOpenList(lw.list.id) }) }
+            }
+
+            // 💬 Latest messages
+            item { SectionHeader("💬", "Chat", null, onMore = onOpenChat) }
             item {
-                DashboardCard("Assigned to you", onClick = onOpenLists) {
-                    if (myItems.isEmpty()) {
-                        Muted("Nothing assigned to you. Nice!")
-                    } else {
-                        myItems.take(6).forEach { (listId, item) ->
+                Card(onClick = onOpenChat, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (messages.isEmpty()) Text("Say hi to your family! 👋")
+                        messages.forEach { m ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = item.done, onCheckedChange = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.toggle(listId, item)
-                                })
-                                Text(item.text)
+                                MemberAvatar(members, m.senderId, m.senderName, size = 32.dp)
+                                Text(
+                                    "${m.senderName.substringBefore(' ')}: ${m.text}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 12.dp),
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
 
-            item {
-                DashboardCard("Lists", onClick = onOpenLists) {
-                    if (lists.isEmpty()) Muted("No lists yet.")
-                    lists.forEach { lw ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { onOpenList(lw.list.id) }.padding(vertical = 6.dp),
+    confirmReward?.let { reward ->
+        val canAfford = myStars >= reward.cost
+        AlertDialog(
+            onDismissRequest = { confirmReward = null },
+            icon = { Text(reward.emoji, fontSize = 48.sp) },
+            title = { Text(reward.title, textAlign = TextAlign.Center) },
+            text = {
+                Text(
+                    if (canAfford) "Swap ${reward.cost} ⭐ for this? You'll have ${myStars - reward.cost} ⭐ left."
+                    else "You need ${reward.cost - myStars} more ⭐. Keep going, you can do it! 💪",
+                    textAlign = TextAlign.Center,
+                )
+            },
+            confirmButton = {
+                if (canAfford) {
+                    TextButton(onClick = {
+                        confirmReward = null
+                        scope.launch {
+                            if (vm.redeem(profile, reward)) celebrate("${reward.emoji} Enjoy your ${reward.title}!")
+                        }
+                    }) { Text("Yes, swap!") }
+                } else {
+                    TextButton(onClick = { confirmReward = null }) { Text("OK") }
+                }
+            },
+            dismissButton = if (canAfford) { { TextButton(onClick = { confirmReward = null }) { Text("Not now") } } } else null,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(emoji: String, title: String, note: String?, onMore: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(emoji, fontSize = 24.sp)
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp).weight(1f))
+        if (note != null) Text(note, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onMore != null) TextButton(onClick = onMore) { Text("See all") }
+    }
+}
+
+@Composable
+private fun FunEmptyCard(emoji: String, text: String) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, fontSize = 36.sp)
+            Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp))
+        }
+    }
+}
+
+/** A big colourful job card with a round "done" button. */
+@Composable
+private fun JobCard(
+    emoji: String,
+    text: String,
+    listName: String,
+    stars: Int,
+    colorIndex: Int,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val color = AvatarColors[Math.floorMod(colorIndex, AvatarColors.size)]
+    val press = remember { MutableInteractionSource() }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.18f)),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(color.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                Text(emoji, fontSize = 30.sp)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(text, style = MaterialTheme.typography.titleMedium)
+                Text("$listName · earns ${"⭐".repeat(stars.coerceIn(1, 5))}", style = MaterialTheme.typography.bodySmall)
+            }
+            Box(
+                Modifier
+                    .bouncy(press)
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(color)
+                    .clickable(interactionSource = press, indication = null, onClick = onDone),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("✓", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Everyone's stars as growing bars; the leader wears a crown. */
+@Composable
+private fun StarChart(members: List<Member>, myUid: String) {
+    val max = (members.maxOfOrNull { it.stars } ?: 0).coerceAtLeast(1)
+    val leader = members.maxByOrNull { it.stars }?.takeIf { it.stars > 0 }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            members.sortedByDescending { it.stars }.forEach { m ->
+                val fraction by animateFloatAsState(m.stars.toFloat() / max, label = "stars")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        Avatar(m.name, m.colorIndex, size = 40.dp, emoji = m.emoji)
+                        if (m.uid == leader?.uid) Text("👑", fontSize = 16.sp, modifier = Modifier.align(Alignment.TopEnd))
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(
+                            m.name.substringBefore(' ') + if (m.uid == myUid) " (you)" else "",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(12.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                         ) {
-                            Icon(lw.list.type.icon(), null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(lw.list.name)
-                                LinearProgressIndicator(progress = { lw.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                            }
-                            Text("${lw.doneCount}/${lw.items.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp))
-                        }
-                    }
-                }
-            }
-
-            item {
-                DashboardCard("Latest messages", onClick = onOpenChat) {
-                    if (messages.isEmpty()) Muted("No messages yet.")
-                    messages.forEach { m ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                            Avatar(m.senderName, members.colorIndexOf(m.senderId), size = 28.dp)
-                            Text(
-                                "${m.senderName.substringBefore(' ')}: ${m.text}",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 12.dp),
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                                    .height(12.dp)
+                                    .clip(CircleShape)
+                                    .background(AvatarColors[Math.floorMod(m.colorIndex, AvatarColors.size)]),
                             )
                         }
                     }
+                    Text("⭐ ${m.stars}", fontWeight = FontWeight.Bold, color = StarGold)
                 }
             }
         }
@@ -232,16 +384,59 @@ fun TodayScreen(
 }
 
 @Composable
-private fun DashboardCard(title: String, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp).animateContentSize()) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-            content()
+private fun RewardCard(reward: Reward, myStars: Int, onClick: () -> Unit) {
+    val progress = (myStars.toFloat() / reward.cost.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val press = remember { MutableInteractionSource() }
+    Card(
+        onClick = onClick,
+        interactionSource = press,
+        modifier = Modifier.width(140.dp).bouncy(press),
+        colors = CardDefaults.cardColors(
+            containerColor = if (progress >= 1f) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(reward.emoji, fontSize = 40.sp)
+            Text(reward.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, textAlign = TextAlign.Center)
+            Text("⭐ ${reward.cost}", fontWeight = FontWeight.Bold, color = StarGold)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).clip(RoundedCornerShape(4.dp)),
+            )
+            if (progress >= 1f) Text("You can get it! 🎉", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
 
 @Composable
-private fun Muted(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun EventRow(event: FamilyEvent, members: List<Member>, onClick: () -> Unit) {
+    val start = Instant.ofEpochMilli(event.startMillis).atZone(ZoneId.systemDefault())
+    val time = if (event.allDay) "All day" else start.toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(event.emoji, fontSize = 32.sp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(event.title, style = MaterialTheme.typography.titleMedium)
+                Text("${dayLabel(start.toLocalDate())} · $time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            MemberAvatar(members, event.createdBy, event.createdByName, size = 32.dp)
+        }
+    }
+}
+
+@Composable
+private fun ListProgressRow(lw: ListWithItems, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(lw.list.displayEmoji, fontSize = 28.sp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(lw.list.name, style = MaterialTheme.typography.titleMedium)
+                LinearProgressIndicator(
+                    progress = { lw.progress },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).clip(RoundedCornerShape(4.dp)),
+                )
+            }
+            Text(if (lw.items.isNotEmpty() && lw.doneCount == lw.items.size) "🎉" else "${lw.doneCount}/${lw.items.size}")
+        }
+    }
 }

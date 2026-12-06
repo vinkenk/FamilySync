@@ -7,26 +7,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.familyhub.app.notifications.NotificationSetup
 import com.familyhub.app.ui.settings.NotificationSettingsScreen
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -44,12 +41,12 @@ import com.familyhub.app.ui.lists.ListDetailScreen
 import com.familyhub.app.ui.lists.ListsScreen
 import com.familyhub.app.ui.today.TodayScreen
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    TODAY("today", "Today", Icons.Filled.Home),
-    CALENDAR("calendar", "Calendar", Icons.Filled.CalendarMonth),
-    LISTS("lists", "Lists", Icons.Filled.TaskAlt),
-    CHAT("chat", "Chat", Icons.Filled.Forum),
-    FAMILY("family", "Family", Icons.Filled.Groups),
+private enum class Tab(val route: String, val label: String, val emoji: String) {
+    TODAY("today", "Today", "🏠"),
+    CALENDAR("calendar", "Calendar", "📅"),
+    LISTS("lists", "Jobs", "📝"),
+    CHAT("chat", "Chat", "💬"),
+    FAMILY("family", "Family", "👨‍👩‍👧"),
 }
 
 @Composable
@@ -87,7 +84,14 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                     NavigationBarItem(
                         selected = selected,
                         onClick = { openTab(tab) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
+                        icon = {
+                            val scale by animateFloatAsState(
+                                if (selected) 1.3f else 1f,
+                                spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                label = "tab",
+                            )
+                            Text(tab.emoji, fontSize = 22.sp, modifier = Modifier.scale(scale))
+                        },
                         label = { Text(tab.label) },
                     )
                 }

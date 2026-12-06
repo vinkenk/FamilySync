@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
@@ -26,10 +27,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,18 +44,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.familyhub.app.data.Family
+import com.familyhub.app.data.Emojis
 import com.familyhub.app.data.Member
+import com.familyhub.app.data.Reward
 import com.familyhub.app.data.Role
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.notifications.NotificationSetup
 import com.familyhub.app.ui.components.Avatar
+import com.familyhub.app.ui.components.EmojiPicker
+import com.familyhub.app.ui.components.Labeled
 import com.familyhub.app.ui.components.RolePicker
+import com.familyhub.app.ui.components.StarPill
 import com.familyhub.app.ui.components.ScreenScaffold
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -65,8 +76,19 @@ class FamilyViewModel(private val familyId: String) : ViewModel() {
     val members: StateFlow<List<Member>> = repo.members(familyId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun updateProfile(uid: String, name: String, role: Role) {
-        viewModelScope.launch { runCatching { repo.updateMyProfile(familyId, uid, name, role) } }
+    val rewards: StateFlow<List<Reward>> = repo.observeRewards(familyId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun updateProfile(uid: String, name: String, role: Role, emoji: String) {
+        viewModelScope.launch { runCatching { repo.updateMyProfile(familyId, uid, name, role, emoji) } }
+    }
+
+    fun addReward(title: String, emoji: String, cost: Int) {
+        viewModelScope.launch { runCatching { repo.addReward(familyId, title, emoji, cost) } }
+    }
+
+    fun deleteReward(reward: Reward) {
+        viewModelScope.launch { runCatching { repo.deleteReward(familyId, reward.id) } }
     }
 
     fun leave(uid: String) {
@@ -78,7 +100,10 @@ class FamilyViewModel(private val familyId: String) : ViewModel() {
 fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -> Unit) {
     val vm: FamilyViewModel = viewModel { FamilyViewModel(family.id) }
     val members by vm.members.collectAsStateWithLifecycle()
+    val rewards by vm.rewards.collectAsStateWithLifecycle()
     val me = members.firstOrNull { it.uid == profile.uid }
+    val isParent = me?.role == Role.PARENT
+    var addingReward by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -138,7 +163,7 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
             item { Text("Members (${members.size})", style = MaterialTheme.typography.titleMedium) }
             items(members, key = { it.uid }) { member ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(member.name, member.colorIndex)
+                    Avatar(member.name, member.colorIndex, size = 48.dp, emoji = member.emoji)
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
                         Text(
                             member.name + if (member.uid == profile.uid) " (you)" else "",
@@ -151,8 +176,35 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    StarPill(member.stars)
                     if (member.uid == profile.uid) {
                         IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, contentDescription = "Edit my profile") }
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("🎁 Rewards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (isParent) TextButton(onClick = { addingReward = true }) { Text("+ Add reward") }
+                }
+            }
+            if (rewards.isEmpty()) {
+                item {
+                    Text(
+                        if (isParent) "Add rewards the kids can swap their stars for, like 🍦 ice cream or 🎮 extra game time."
+                        else "No rewards yet. Ask a parent to add some!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(rewards, key = { "reward-" + it.id }) { reward ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(reward.emoji, fontSize = 32.sp)
+                    Text(reward.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    Text("⭐ ${reward.cost}", style = MaterialTheme.typography.labelLarge)
+                    if (isParent) {
+                        IconButton(onClick = { vm.deleteReward(reward) }) { Icon(Icons.Filled.Delete, contentDescription = "Remove reward") }
                     }
                 }
             }
@@ -182,22 +234,61 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
     if (editing && me != null) {
         var name by remember { mutableStateOf(me.name) }
         var role by remember { mutableStateOf(me.role) }
+        var emoji by remember { mutableStateOf(me.emoji.ifEmpty { Emojis.avatars.first() }) }
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("My profile") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    Text(emoji, fontSize = 56.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
                     RolePicker(selected = role, onSelect = { role = it })
+                    Labeled("Pick your animal") { EmojiPicker(Emojis.avatars, emoji, onSelect = { emoji = it }, size = 40.dp) }
                 }
             },
             confirmButton = {
                 TextButton(
-                    onClick = { vm.updateProfile(profile.uid, name, role); editing = false },
+                    onClick = { vm.updateProfile(profile.uid, name, role, emoji); editing = false },
                     enabled = name.isNotBlank(),
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+        )
+    }
+    if (addingReward) {
+        var title by remember { mutableStateOf("") }
+        var emoji by remember { mutableStateOf(Emojis.rewards.first()) }
+        var cost by remember { mutableFloatStateOf(10f) }
+        AlertDialog(
+            onDismissRequest = { addingReward = false },
+            title = { Text("$emoji New reward") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Reward (e.g. Ice cream trip)") },
+                        singleLine = true,
+                    )
+                    Labeled("Picture") { EmojiPicker(Emojis.rewards, emoji, onSelect = { emoji = it }, size = 40.dp) }
+                    Labeled("Costs ⭐ ${cost.toInt()}") {
+                        Slider(value = cost, onValueChange = { cost = it }, valueRange = 1f..50f, steps = 48)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.addReward(title, emoji, cost.toInt()); addingReward = false },
+                    enabled = title.isNotBlank(),
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { addingReward = false }) { Text("Cancel") } },
         )
     }
     if (confirmLeave) {

@@ -1,6 +1,7 @@
 package com.familyhub.app.data
 
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,9 +42,9 @@ class ListsRepository(private val db: FirebaseFirestore) {
             }
         }
 
-    suspend fun addList(fid: String, name: String, type: ListType) {
+    suspend fun addList(fid: String, name: String, type: ListType, emoji: String) {
         lists(fid).add(
-            mapOf("name" to name.trim(), "type" to type.name, "createdAt" to System.currentTimeMillis()),
+            mapOf("name" to name.trim(), "type" to type.name, "emoji" to emoji, "createdAt" to System.currentTimeMillis()),
         ).await()
     }
 
@@ -67,8 +68,23 @@ class ListsRepository(private val db: FirebaseFirestore) {
         ).await()
     }
 
-    suspend fun setDone(fid: String, listId: String, itemId: String, done: Boolean) {
-        items(fid, listId).document(itemId).update("done", done).await()
+    /**
+     * Ticks an item off (the person ticking it earns its stars) or back on
+     * (whoever ticked it loses them again).
+     */
+    suspend fun setDone(fid: String, listId: String, item: ListItem, done: Boolean, me: UserProfile) {
+        val members = db.collection("families").document(fid).collection("members")
+        val batch = db.batch()
+        batch.update(
+            items(fid, listId).document(item.id),
+            mapOf<String, Any?>("done" to done, "doneBy" to if (done) me.uid else null),
+        )
+        if (done) {
+            batch.update(members.document(me.uid), "stars", FieldValue.increment(item.stars.toLong()))
+        } else if (item.doneBy != null) {
+            batch.update(members.document(item.doneBy), "stars", FieldValue.increment(-item.stars.toLong()))
+        }
+        batch.commit().await()
     }
 
     /** Pass null to unassign. */
@@ -106,6 +122,8 @@ class ListsRepository(private val db: FirebaseFirestore) {
                 "createdAt" to item.createdAt,
                 "assigneeId" to item.assigneeId,
                 "assigneeName" to item.assigneeName,
+                "stars" to item.stars,
+                "doneBy" to item.doneBy,
                 "restored" to true, // so the Cloud Function doesn't announce it again
             ),
         ).await()
@@ -124,6 +142,7 @@ class ListsRepository(private val db: FirebaseFirestore) {
         name = doc.str("name"),
         type = ListType.from(doc.getString("type")),
         createdAt = doc.long("createdAt"),
+        emoji = doc.str("emoji"),
     )
 
     private fun toListItem(doc: DocumentSnapshot) = ListItem(
@@ -134,5 +153,7 @@ class ListsRepository(private val db: FirebaseFirestore) {
         createdAt = doc.long("createdAt"),
         assigneeId = doc.getString("assigneeId"),
         assigneeName = doc.str("assigneeName"),
+        stars = (doc.getLong("stars") ?: 1L).toInt(),
+        doneBy = doc.getString("doneBy"),
     )
 }

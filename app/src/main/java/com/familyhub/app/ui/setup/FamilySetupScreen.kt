@@ -36,10 +36,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.familyhub.app.data.Emojis
 import com.familyhub.app.data.Role
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
+import com.familyhub.app.ui.components.EmojiPicker
 import com.familyhub.app.ui.components.ErrorText
+import com.familyhub.app.ui.components.Labeled
+import com.familyhub.app.ui.components.WigglyEmoji
 import com.familyhub.app.ui.components.RolePicker
 import kotlinx.coroutines.launch
 
@@ -51,6 +55,7 @@ class FamilySetupViewModel : ViewModel() {
     var familyName by mutableStateOf("")
     var inviteCode by mutableStateOf("")
     var role by mutableStateOf(Role.PARENT)
+    var emoji by mutableStateOf(Emojis.avatars.random())
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -68,9 +73,9 @@ class FamilySetupViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 if (joining) {
-                    repo.joinFamily(profile, myName, inviteCode, role)
+                    repo.joinFamily(profile, myName, inviteCode, role, emoji)
                 } else {
-                    repo.createFamily(profile, myName, familyName, role)
+                    repo.createFamily(profile, myName, familyName, role, emoji)
                 }
                 // SessionViewModel sees the new familyId and switches to Home.
             } catch (e: IllegalArgumentException) {
@@ -101,6 +106,7 @@ fun FamilySetupScreen(profile: UserProfile, vm: FamilySetupViewModel = viewModel
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(Modifier.height(24.dp))
+        WigglyEmoji(vm.emoji, fontSize = 64, modifier = Modifier.align(Alignment.CenterHorizontally))
         Text("Set up your family", style = MaterialTheme.typography.headlineMedium)
         Text(
             "Start a new family hub, or join one with the invite code a family member shared with you.",
@@ -137,9 +143,12 @@ fun FamilySetupScreen(profile: UserProfile, vm: FamilySetupViewModel = viewModel
         }
         Text("Your role", style = MaterialTheme.typography.labelLarge)
         RolePicker(selected = vm.role, onSelect = { vm.role = it })
+        Labeled("Pick your animal") {
+            EmojiPicker(Emojis.avatars, vm.emoji, onSelect = { vm.emoji = it })
+        }
 
         ErrorText(vm.error)
-        Button(onClick = { vm.submit(profile) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { vm.submit(profile) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             if (vm.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (vm.joining) "Join family" else "Create family")
         }
         TextButton(
