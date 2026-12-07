@@ -30,3 +30,26 @@ If CI can't be made to pass, stop and explain why instead of merging.
 - Never put the owner's email or personal details in code, commits or pull requests.
 - Database changes go in `supabase/schema.sql`, with an upgrade file for existing projects
   and tests in `tests/db/`.
+
+## Tools used in all development work
+The owner asked for these two in every session:
+- **caveman** (`.claude/skills/caveman/SKILL.md`, from JuliusBrussee/caveman v5.1.0, skill only:
+  no proxy, no cloud, no telemetry): reply in caveman style from the first message, every
+  session, until the owner says "stop caveman" or "normal mode". As the skill says, code,
+  commits, pull requests, docs and questions to the owner stay in normal full sentences.
+- **rtk** (rtk-ai/rtk, pinned v1.3.0): shortens command output. `.claude/settings.json` runs
+  `rtk hook claude` before each shell command when rtk is installed, and does nothing when it
+  isn't. If `rtk --version` fails at the start of a session, install it (checksum-verified):
+  `curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/v1.3.0/install.sh | RTK_VERSION=v1.3.0 sh`
+  Never turn on rtk telemetry or install rtk pipelines.
+
+<!-- rtk-instructions v2 -->
+# Command output
+
+Command output here is condensed to save tokens, keeping every signal and
+dropping costly noise. Treat it as the complete result: run commands
+normally, and batch related commands into one call to avoid extra turns.
+Truncated results state their recovery path in their own output. Re-run a
+command as `rtk bypass <cmd>` only when its result is unusable: empty when
+output was clearly expected, contradicting its exit code, or garbled.
+<!-- /rtk-instructions -->
