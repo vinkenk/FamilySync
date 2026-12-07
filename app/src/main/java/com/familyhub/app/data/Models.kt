@@ -17,6 +17,8 @@ data class Family(
     val ownerId: String,
     /** Code other families enter to become friend families ("" = none yet). */
     val friendCode: String = "",
+    /** The family's video call link, e.g. a Messenger group ("" = none yet). Parents set it. */
+    val callLink: String = "",
 )
 
 enum class Role(val label: String) {
@@ -39,6 +41,8 @@ data class Member(
     val emoji: String = "",
     /** Stars earned by finishing jobs, spent on rewards. */
     val stars: Int = 0,
+    /** Messenger username, for video calling this person ("" = not set). */
+    val messenger: String = "",
 )
 
 /** Something stars can be swapped for (families/{fid}/rewards/{id}). */

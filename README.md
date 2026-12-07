@@ -15,6 +15,10 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
   several items at once ("milk, eggs, bread").
 - **Family chat**: double-tap a message to ❤️ it, long-press for more emoji reactions (or to delete your own),
   with sender avatars.
+- **Video calls** 📹: calls happen in an app the family already uses. A parent pastes the family's
+  Messenger group invite link (or a WhatsApp, Google Meet, Zoom or Teams link) under Family → Video calls,
+  and the 📹 button in the chat opens it for everyone. Each person can also add their Messenger username,
+  so the others get a 📹 button next to their name that opens a Messenger chat with them, ready to call.
 - **Notifications**: event reminders (10 min to 1 day before), a morning summary of your day, and
   family alerts for new messages, events, list items and to-dos assigned to you. Each person chooses
   which they get (Family tab → Notifications) and can hide details on the lock screen.
@@ -48,7 +52,7 @@ is enough for a family, and no credit card is needed.
 2. Open **SQL Editor** → **New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and press
    **Run**. This creates the tables, the security policies and the functions the app calls.
    If you ran an older `schema.sql` before, run [`supabase/upgrade-security.sql`](supabase/upgrade-security.sql)
-   once instead.
+   once instead, then [`supabase/upgrade-video-calls.sql`](supabase/upgrade-video-calls.sql).
 3. **Authentication** → **Emails** → **Templates**: the app asks for the code from the email, so
    replace the **Confirm signup** and **Reset Password** emails with the ones in
    [`supabase/email-templates/`](supabase/email-templates) (subjects: *Your FamilySync code ⭐* and
@@ -133,7 +137,7 @@ tests/db/                 database security tests (Node + Postgres)
 | Table | What it holds |
 |---|---|
 | `profiles` | one per account: name, email, family, theme |
-| `families`, `members` | a family, its invite code, and who belongs (role, emoji, stars) |
+| `families`, `members` | a family, its invite code and call link, and who belongs (role, emoji, stars, Messenger username) |
 | `events`, `lists`, `list_items`, `messages`, `rewards` | the family's calendar, lists, chat and reward shop |
 | `shared_events` + `shared_*` | plans shared between families, with their own items and chat |
 | `friendships` | two linked families; friends read events through `friend_events()` |
@@ -144,6 +148,8 @@ goes through a database function in `schema.sql`, so a modified app can't skip t
 marked 👀 *Away*, `friend_events()` returns only the dates, never the title or notes.
 Invite, shared-plan and friend codes are made from a secure random source, and each person gets
 10 wrong codes an hour, so codes can't be found by guessing.
+The family call link must be an `https://` link and only a parent can set it (`set_call_link()`);
+each person sets only their own Messenger username (`set_my_messenger()`), which only their family can see.
 Every text has a size limit. Anyone can delete their account under **Family → Delete my account**:
 their sign-in, profile, stars and chat messages are removed (`delete_my_account()`).
 

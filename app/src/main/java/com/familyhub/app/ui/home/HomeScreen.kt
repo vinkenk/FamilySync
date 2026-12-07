@@ -165,7 +165,7 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            composable(Tab.CHAT.route) { ChatScreen(profile, family.id) }
+            composable(Tab.CHAT.route) { ChatScreen(profile, family) }
             composable(Tab.FAMILY.route) {
                 FamilyScreen(
                     profile,

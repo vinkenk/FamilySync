@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,8 @@ import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
 import com.familyhub.app.notifications.NotificationSetup
 import com.familyhub.app.security.AppLock
+import com.familyhub.app.ui.calls.VideoCallsCard
+import com.familyhub.app.ui.calls.callOnMessenger
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.EmojiPicker
 import com.familyhub.app.ui.components.Labeled
@@ -184,6 +188,11 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                         )
                     }
                     StarPill(member.stars)
+                    if (member.uid != profile.uid && member.messenger.isNotEmpty()) {
+                        IconButton(onClick = { callOnMessenger(context, member) }) {
+                            Text("📹", fontSize = 20.sp, modifier = Modifier.semantics { contentDescription = "Video call ${member.name} on Messenger" })
+                        }
+                    }
                     if (member.uid == profile.uid) {
                         IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Edit, contentDescription = "Edit my profile") }
                     }
@@ -245,6 +254,7 @@ fun FamilyScreen(profile: UserProfile, family: Family, onOpenNotifications: () -
                     }
                 }
             }
+            item { VideoCallsCard(family, me, isParent) }
             item { MyLookCard(profile) }
             item { QuickUnlockCard() }
             item {

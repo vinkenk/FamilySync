@@ -15,7 +15,10 @@ create table public.families (
   invite_code text not null unique,          -- for joining this family
   friend_code text unique,                   -- for linking friend families (not for joining!)
   owner_id    uuid not null references auth.users (id),
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  -- The family's video call: a Messenger group, WhatsApp, Meet or Zoom link. Parents set it.
+  call_link   text not null default '' constraint families_call_link_https
+                check (call_link = '' or call_link ~ '^https://[^[:space:]]+$')
 );
 
 create table public.profiles (
@@ -35,6 +38,9 @@ create table public.members (
   emoji       text not null default '',
   stars       int  not null default 0,
   joined_at   timestamptz not null default now(),
+  -- Messenger username, so the family can video call this person ('' = not set).
+  messenger   text not null default '' constraint members_messenger_format
+                check (messenger ~ '^[A-Za-z0-9.]{0,50}$'),
   primary key (family_id, user_id),
   unique (user_id)                            -- one family per person, for now
 );
@@ -184,7 +190,7 @@ declare
 begin
   perform set_config('client_min_messages', 'warning', true);
   for lim in select * from (values
-    ('families', 'name', 80), ('profiles', 'name', 80), ('profiles', 'email', 320), ('profiles', 'theme', 40),
+    ('families', 'name', 80), ('families', 'call_link', 500), ('profiles', 'name', 80), ('profiles', 'email', 320), ('profiles', 'theme', 40),
     ('members', 'name', 80), ('members', 'emoji', 32),
     ('events', 'title', 200), ('events', 'notes', 4000), ('events', 'emoji', 32), ('events', 'created_by_name', 80),
     ('lists', 'name', 80), ('lists', 'emoji', 32),
@@ -440,6 +446,23 @@ begin
   if p_role = 'PARENT' and old_role <> 'PARENT' then raise exception 'Only a parent can be a parent'; end if;
   update members set name = trim(p_name), role = p_role, emoji = p_emoji where user_id = uid;
   update profiles set name = trim(p_name) where id = uid;
+end $$;
+
+-- Video calls: parents set the family's call link; everyone sets their own Messenger username.
+create function public.set_call_link(p_link text) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := require_user(); fid uuid := my_family();
+begin
+  if fid is null or not is_parent(fid) then raise exception 'Only a parent can set the family call'; end if;
+  update families set call_link = trim(coalesce(p_link, '')) where id = fid;
+end $$;
+
+create function public.set_my_messenger(p_username text) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := require_user();
+begin
+  update members set messenger = trim(coalesce(p_username, '')) where user_id = uid;
+  if not found then raise exception 'You are not in a family'; end if;
 end $$;
 
 create function public.leave_family() returns void
