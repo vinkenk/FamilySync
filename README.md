@@ -101,6 +101,12 @@ Everything runs on each phone, so there is nothing to deploy or pay for. Each pe
   to-dos assigned to you, and shows a notification for anything new. Android may wait longer when the
   battery is low.
 
+## Making changes
+
+New features are built on their own `feature/...` branch. Saying **"PR it"** to Claude opens a pull
+request into `main`, waits for every CI check (secret scan, app build and unit tests, emulator UI
+tests, database security tests) and merges only when they all pass. See [`CLAUDE.md`](CLAUDE.md).
+
 ## How it's organised
 
 ```
