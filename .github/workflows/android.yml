@@ -39,10 +39,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
-      - uses: actions/upload-artifact@v4
+      # Uploaded as the .apk itself (no zip), so phones can install it straight away.
+      - name: Name the app file
+        run: cp app/build/outputs/apk/debug/app-debug.apk FamilySync.apk
+      - uses: actions/upload-artifact@v7
         with:
-          name: FamilySync-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: FamilySync.apk
+          archive: false
 
       - uses: actions/upload-artifact@v4
         if: failure()
