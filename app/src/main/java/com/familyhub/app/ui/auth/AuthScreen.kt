@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
 import com.familyhub.app.ui.components.FloatingEmojiBackground
 import com.familyhub.app.ui.components.WigglyEmoji
 import androidx.compose.ui.text.input.ImeAction
@@ -43,13 +44,18 @@ import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.ui.components.ErrorText
 import kotlinx.coroutines.launch
 
+/** What the sign-in screen is showing. */
+enum class AuthStep { SIGN_IN, SIGN_UP, CONFIRM_CODE, RESET_PASSWORD }
+
 class AuthViewModel : ViewModel() {
     private val repo = ServiceLocator.authRepository
 
-    var isSignUp by mutableStateOf(false)
+    var step by mutableStateOf(AuthStep.SIGN_IN)
+    val isSignUp get() = step == AuthStep.SIGN_UP
     var name by mutableStateOf("")
     var email by mutableStateOf("")
     var password by mutableStateOf("")
+    var code by mutableStateOf("")
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -57,32 +63,60 @@ class AuthViewModel : ViewModel() {
     var info by mutableStateOf<String?>(null)
         private set
 
+    fun goTo(next: AuthStep) {
+        step = next
+        error = null
+        info = null
+        code = ""
+    }
+
     fun submit() {
-        val problem = validate()
+        val problem = when (step) {
+            AuthStep.SIGN_IN, AuthStep.SIGN_UP -> validate()
+            AuthStep.CONFIRM_CODE -> codeProblem()
+            AuthStep.RESET_PASSWORD -> codeProblem() ?: passwordProblem()
+        }
         if (problem != null) {
             error = problem
             return
         }
-        action { if (isSignUp) repo.signUp(name.trim(), email, password) else repo.signIn(email, password) }
+        when (step) {
+            AuthStep.SIGN_IN -> action { repo.signIn(email, password) }
+            AuthStep.SIGN_UP -> action { repo.signUp(name.trim(), email, password) }
+            AuthStep.CONFIRM_CODE -> action { repo.confirmEmail(email, code) }
+            AuthStep.RESET_PASSWORD -> action { repo.resetPassword(email, code, password) }
+        }
     }
 
-    fun resetPassword() {
-        if (email.isBlank()) {
+    fun resendCode() = action {
+        if (step == AuthStep.RESET_PASSWORD) repo.sendPasswordReset(email) else repo.resendConfirmation(email)
+        info = "We sent a new code to ${email.trim()}."
+    }
+
+    fun forgotPassword() {
+        if (!email.contains('@')) {
             error = "Enter your email first."
             return
         }
         action {
             repo.sendPasswordReset(email)
-            info = "Password reset email sent."
+            goTo(AuthStep.RESET_PASSWORD)
+            password = ""
+            info = "We emailed a code to ${email.trim()}. Type it in with your new password."
         }
     }
 
     private fun validate(): String? = when {
         isSignUp && name.isBlank() -> "Please enter your name."
         !email.contains('@') -> "Please enter a valid email."
-        password.length < 8 -> "Password must be at least 8 characters."
-        else -> null
+        else -> passwordProblem()
     }
+
+    private fun passwordProblem(): String? =
+        if (password.length < 8) "Password must be at least 8 characters." else null
+
+    private fun codeProblem(): String? =
+        if (code.trim().length !in 6..10 || !code.trim().all(Char::isDigit)) "Type the code from the email." else null
 
     private fun action(block: suspend () -> Unit) {
         busy = true
@@ -92,9 +126,9 @@ class AuthViewModel : ViewModel() {
             try {
                 block()
             } catch (e: ConfirmEmailException) {
-                // Not an error: the account exists, it just needs the email link.
+                // Not an error: the account exists, it just needs the code from the email.
+                goTo(AuthStep.CONFIRM_CODE)
                 info = e.message
-                isSignUp = false
             } catch (e: Exception) {
                 error = e.localizedMessage ?: "Something went wrong."
             } finally {
@@ -136,32 +170,11 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
         )
         Spacer(Modifier.height(24.dp))
 
-        if (vm.isSignUp) {
-            OutlinedTextField(
-                value = vm.name,
-                onValueChange = { vm.name = it },
-                label = { Text("Your name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        when (vm.step) {
+            AuthStep.SIGN_IN, AuthStep.SIGN_UP -> SignInFields(vm)
+            AuthStep.CONFIRM_CODE -> CodeFields(vm, newPassword = false)
+            AuthStep.RESET_PASSWORD -> CodeFields(vm, newPassword = true)
         }
-        OutlinedTextField(
-            value = vm.email,
-            onValueChange = { vm.email = it },
-            label = { Text("Email") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = vm.password,
-            onValueChange = { vm.password = it },
-            label = { Text("Password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth(),
-        )
 
         if (!Supa.isConfigured) {
             ErrorText("This copy of the app isn't connected to a Supabase project yet. See the setup steps in the README.")
@@ -169,15 +182,88 @@ fun AuthScreen(vm: AuthViewModel = viewModel()) {
         ErrorText(vm.error)
         vm.info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
+        val label = when (vm.step) {
+            AuthStep.SIGN_IN -> "Sign in"
+            AuthStep.SIGN_UP -> "Create account"
+            AuthStep.CONFIRM_CODE -> "Confirm"
+            AuthStep.RESET_PASSWORD -> "Save new password"
+        }
         Button(onClick = vm::submit, enabled = !vm.busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            if (vm.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (vm.isSignUp) "Create account" else "Sign in")
+            if (vm.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(label)
         }
-        TextButton(onClick = { vm.isSignUp = !vm.isSignUp }) {
-            Text(if (vm.isSignUp) "Already have an account? Sign in" else "New here? Create an account")
-        }
-        if (!vm.isSignUp) {
-            TextButton(onClick = vm::resetPassword, enabled = !vm.busy) { Text("Forgot password?") }
+        when (vm.step) {
+            AuthStep.SIGN_IN -> {
+                TextButton(onClick = { vm.goTo(AuthStep.SIGN_UP) }) { Text("New here? Create an account") }
+                TextButton(onClick = vm::forgotPassword, enabled = !vm.busy) { Text("Forgot password?") }
+            }
+            AuthStep.SIGN_UP ->
+                TextButton(onClick = { vm.goTo(AuthStep.SIGN_IN) }) { Text("Already have an account? Sign in") }
+            AuthStep.CONFIRM_CODE, AuthStep.RESET_PASSWORD -> {
+                TextButton(onClick = vm::resendCode, enabled = !vm.busy) { Text("Send a new code") }
+                TextButton(onClick = { vm.goTo(AuthStep.SIGN_IN) }) { Text("Back to sign in") }
+            }
         }
     }
     }
+}
+
+@Composable
+private fun SignInFields(vm: AuthViewModel) {
+    if (vm.isSignUp) {
+        OutlinedTextField(
+            value = vm.name,
+            onValueChange = { vm.name = it },
+            label = { Text("Your name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    OutlinedTextField(
+        value = vm.email,
+        onValueChange = { vm.email = it },
+        label = { Text("Email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    PasswordField(vm, "Password")
+}
+
+/** The code from the email, plus a new password when resetting. */
+@Composable
+private fun CodeFields(vm: AuthViewModel, newPassword: Boolean) {
+    Text(
+        if (newPassword) "Choose a new password" else "Check your email",
+        style = MaterialTheme.typography.titleLarge,
+    )
+    Text(
+        "We sent a code to ${vm.email.trim()}. It can take a minute to arrive, so check spam too.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        value = vm.code,
+        onValueChange = { typed -> vm.code = typed.filter(Char::isDigit).take(10) },
+        label = { Text("Code from the email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.NumberPassword,
+            imeAction = if (newPassword) ImeAction.Next else ImeAction.Done,
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("code"),
+    )
+    if (newPassword) PasswordField(vm, "New password")
+}
+
+@Composable
+private fun PasswordField(vm: AuthViewModel, label: String) {
+    OutlinedTextField(
+        value = vm.password,
+        onValueChange = { vm.password = it },
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

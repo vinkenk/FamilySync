@@ -1,6 +1,11 @@
 package com.familyhub.app.data
 
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.exception.AuthErrorCode
+import io.github.jan.supabase.auth.exception.AuthRestException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -17,9 +22,29 @@ import kotlinx.serialization.json.put
 /** The signed-in account. */
 data class AuthUser(val uid: String, val email: String?, val displayName: String?)
 
-/** Thrown after sign-up when Supabase wants the email address confirmed first. */
+/** Thrown when the email address still needs confirming with the code we emailed. */
 class ConfirmEmailException(email: String) :
-    Exception("Almost done! We sent a link to $email. Open it, then sign in here.")
+    Exception("Almost done! We emailed a code to $email. Type it in below.")
+
+/**
+ * Turns Supabase sign-in errors into plain words. An unconfirmed email becomes
+ * [ConfirmEmailException] so the screen can ask for the code.
+ */
+private suspend fun <T> authFriendly(email: String, block: suspend () -> T): T = try {
+    block()
+} catch (e: AuthRestException) {
+    throw when (e.errorCode) {
+        AuthErrorCode.EmailNotConfirmed -> ConfirmEmailException(email)
+        AuthErrorCode.InvalidCredentials -> IllegalStateException("Wrong email or password.")
+        AuthErrorCode.OtpExpired -> IllegalStateException("That code is wrong or has expired. Tap \"Send a new code\".")
+        AuthErrorCode.WeakPassword -> IllegalStateException("Please pick a stronger password.")
+        AuthErrorCode.UserAlreadyExists, AuthErrorCode.EmailExists ->
+            IllegalStateException("There's already an account with this email. Try signing in.")
+        AuthErrorCode.OverEmailSendRateLimit, AuthErrorCode.OverRequestRateLimit ->
+            IllegalStateException("Too many tries. Please wait a few minutes and try again.")
+        else -> IllegalStateException(e.errorDescription.ifBlank { "Something went wrong" }, e)
+    }
+}
 
 class AuthRepository {
     private val auth get() = Supa.client.auth
@@ -44,7 +69,7 @@ class AuthRepository {
         displayName = userMetadata?.get("name")?.jsonPrimitive?.contentOrNull,
     )
 
-    suspend fun signIn(email: String, password: String) = friendly {
+    suspend fun signIn(email: String, password: String) = authFriendly(email.trim()) {
         auth.signInWith(Email) {
             this.email = email.trim()
             this.password = password
@@ -52,7 +77,7 @@ class AuthRepository {
     }
 
     /** Creates the account; throws [ConfirmEmailException] if the email must be confirmed first. */
-    suspend fun signUp(name: String, email: String, password: String) = friendly {
+    suspend fun signUp(name: String, email: String, password: String) = authFriendly(email.trim()) {
         auth.signUpWith(Email) {
             this.email = email.trim()
             this.password = password
@@ -61,8 +86,29 @@ class AuthRepository {
         if (auth.currentSessionOrNull() == null) throw ConfirmEmailException(email.trim())
     }
 
-    suspend fun sendPasswordReset(email: String) = friendly {
+    /** Confirms a new account with the code from the email; this signs you in. */
+    suspend fun confirmEmail(email: String, code: String) = authFriendly(email.trim()) {
+        auth.verifyEmailOtp(type = OtpType.Email.SIGNUP, email = email.trim(), token = code.trim())
+    }
+
+    suspend fun resendConfirmation(email: String) = authFriendly(email.trim()) {
+        auth.resendEmail(OtpType.Email.SIGNUP, email.trim())
+    }
+
+    /** Emails a code for choosing a new password. */
+    suspend fun sendPasswordReset(email: String) = authFriendly(email.trim()) {
         auth.resetPasswordForEmail(email.trim())
+    }
+
+    /**
+     * Checks the reset code, then sets the new password. Both steps finish even if the
+     * screen closes in between: the code check signs you in, which swaps the screen.
+     */
+    suspend fun resetPassword(email: String, code: String, newPassword: String) = withContext(NonCancellable) {
+        authFriendly(email.trim()) {
+            auth.verifyEmailOtp(type = OtpType.Email.RECOVERY, email = email.trim(), token = code.trim())
+            auth.updateUser { password = newPassword }
+        }
     }
 
     suspend fun signOut() {

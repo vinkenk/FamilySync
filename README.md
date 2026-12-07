@@ -49,8 +49,11 @@ is enough for a family, and no credit card is needed.
    **Run**. This creates the tables, the security policies and the functions the app calls.
    If you ran an older `schema.sql` before, run [`supabase/upgrade-security.sql`](supabase/upgrade-security.sql)
    once instead.
-3. **Authentication** → **Sign In / Providers** → **Email** is on by default. **Confirm email** is on too, which
-   means new accounts must click a link in an email before signing in. Leave it on, or turn it off while you test.
+3. **Authentication** → **Emails** → **Templates**: the app asks for the code from the email, so
+   replace the **Confirm signup** and **Reset Password** emails with the ones in
+   [`supabase/email-templates/`](supabase/email-templates) (subjects: *Your FamilySync code ⭐* and
+   *Your FamilySync password code 🔑*). To have the emails come from "FamilySync" instead of Supabase,
+   add your own email sender under **Authentication** → **Emails** → **SMTP Settings**.
 4. **Project Settings** → **API**: copy the **Project URL** and the **anon public** key. The anon key is
    meant to be in the app. The security policies decide what each signed-in person may see. Never put
    the **service_role** key in the app.
