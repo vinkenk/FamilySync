@@ -37,6 +37,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Optional: shows "Continue with Google" (see "Google sign-in" in the README).
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
       # Uploaded as the .apk itself (no zip), so phones can install it straight away.

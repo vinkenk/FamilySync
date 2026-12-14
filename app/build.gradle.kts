@@ -19,6 +19,10 @@ fun setting(property: String, env: String): String =
     (localProps.getProperty(property) ?: System.getenv(env)).orEmpty().trim()
 val supabaseUrl = setting("supabase.url", "SUPABASE_URL")
 val supabaseAnonKey = setting("supabase.anonKey", "SUPABASE_ANON_KEY")
+// Optional: the Web client ID from Google Cloud, for "Continue with Google" (see the README).
+// Put it in local.properties as google.webClientId=... or set GOOGLE_WEB_CLIENT_ID.
+// Without it the Google button is hidden and email sign-in still works.
+val googleWebClientId = setting("google.webClientId", "GOOGLE_WEB_CLIENT_ID")
 
 android {
     namespace = "com.familyhub.app"
@@ -33,6 +37,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
 
     buildTypes {
@@ -76,6 +81,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.appcompat)

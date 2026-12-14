@@ -14,8 +14,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.familyhub.app.ui.auth.AuthScreen
 import com.familyhub.app.ui.auth.AuthStep
 import com.familyhub.app.ui.auth.AuthViewModel
+import com.familyhub.app.ui.auth.IntroScreen
 import com.familyhub.app.ui.theme.FamilyHubTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,5 +110,31 @@ class SignInScreenTest {
         tap("Save new password")
         compose.onNodeWithText("Password must be at least 8 characters.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
+    }
+
+    @Test fun first_view_offers_email_and_a_new_account() {
+        show(AuthStep.CHOOSE)
+        compose.onNodeWithText("Calendar, lists and chat for your whole family").assertIsDisplayed()
+        field("Email").assertDoesNotExist()
+
+        tap("Continue with email")
+        field("Email").assertIsDisplayed()
+        compose.onNodeWithText("Welcome back").assertIsDisplayed()
+
+        tap("Other ways to sign in")
+        tap("New here? Create an account")
+        field("Your name").assertIsDisplayed()
+    }
+
+    @Test fun a_new_view_model_starts_on_the_choices() {
+        assertEquals(AuthStep.CHOOSE, AuthViewModel().step)
+    }
+
+    @Test fun the_welcome_screen_moves_on_with_next() {
+        var done = false
+        compose.setContent { FamilyHubTheme { IntroScreen(onDone = { done = true }) } }
+        compose.onNodeWithText("Your family, in sync").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next").performClick()
+        compose.runOnIdle { assertTrue(done) }
     }
 }
