@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Screenshots of screens, drawn on the computer without an emulator (src/test/.../ScreenshotsTest.kt).
+    alias(libs.plugins.paparazzi)
 }
 
 // Your Supabase project (Project Settings -> API). Put them in local.properties as

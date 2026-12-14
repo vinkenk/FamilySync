@@ -49,6 +49,14 @@ jobs:
           path: FamilySync.apk
           archive: false
 
+      # Pictures of the welcome and sign-in screens, to look at without a phone.
+      - name: Take screenshots
+        run: ./gradlew recordPaparazziDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: app/src/test/snapshots/images/
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
