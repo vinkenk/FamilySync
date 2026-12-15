@@ -1,9 +1,7 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     // Screenshots of screens, drawn on the computer without an emulator (src/test/.../ScreenshotsTest.kt).
@@ -29,7 +27,7 @@ val googleWebClientId = setting("google.webClientId", "GOOGLE_WEB_CLIENT_ID")
 
 android {
     namespace = "com.familyhub.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.familyhub.app"
@@ -59,12 +57,6 @@ android {
     }
 }
 
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
-    }
-}
 
 dependencies {
     implementation(libs.androidx.core.ktx)
