@@ -13,6 +13,8 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
 - **Shopping & to-do lists**: shared lists with live progress bars. Swipe an item right to tick it off or
   left to remove it (with **Undo**). Assign an item to a family member, filter to "Assigned to me", and add
   several items at once ("milk, eggs, bread").
+- **Quick add ➕**: the big plus in the middle of the bottom bar adds an event, puts things on a list
+  ("milk, eggs, bread"), starts **Say it!** or opens the chat, from any screen.
 - **Family chat**: double-tap a message to ❤️ it, long-press for more emoji reactions (or to delete your own),
   with sender avatars.
 - **Video calls** 📹: calls happen in an app the family already uses. A parent pastes the family's
