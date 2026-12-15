@@ -1,5 +1,9 @@
 package com.familyhub.app
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -37,6 +41,14 @@ class SignInScreenTest {
         return vm
     }
 
+    /**
+     * What the text box draws, after any password dots. (Newer Compose also reports the typed
+     * text itself as InputText, so finding "secret123" anywhere doesn't mean it's on screen.)
+     */
+    private fun showsOnScreen(text: String) = SemanticsMatcher("shows \"$text\" on screen") { node ->
+        node.config.getOrNull(SemanticsProperties.EditableText)?.text == text
+    }
+
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
 
     private fun tap(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
@@ -44,13 +56,13 @@ class SignInScreenTest {
     @Test fun password_is_hidden_until_the_eye_is_tapped() {
         show()
         field("Password").performTextInput("secret123")
-        compose.onNodeWithText("secret123").assertDoesNotExist()
+        field("Password").assert(showsOnScreen("•••••••••"))
 
         compose.onNodeWithContentDescription("Show password").performClick()
-        compose.onNodeWithText("secret123").assertIsDisplayed()
+        field("Password").assert(showsOnScreen("secret123"))
 
         compose.onNodeWithContentDescription("Hide password").performClick()
-        compose.onNodeWithText("secret123").assertDoesNotExist()
+        field("Password").assert(showsOnScreen("•••••••••"))
         compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
     }
 
