@@ -19,6 +19,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.familyhub.app.notifications.NotificationSetup
@@ -78,10 +84,26 @@ fun HomeScreen(profile: UserProfile, family: Family) {
         }
     }
 
+    var quickAdd by remember { mutableStateOf(false) }
+    QuickAddHost(
+        open = quickAdd,
+        onClose = { quickAdd = false },
+        profile = profile,
+        family = family,
+        onOpenChat = { openTab(Tab.CHAT) },
+        onOpenLists = { openTab(Tab.LISTS) },
+    )
+
     Scaffold(
         bottomBar = {
             NavigationBar {
-                Tab.entries.forEach { tab ->
+                Tab.entries.forEachIndexed { index, tab ->
+                    // The big ➕ sits in the middle, between Calendar and Jobs.
+                    if (index == 2) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                            QuickAddButton(onClick = { quickAdd = true })
+                        }
+                    }
                     val selected = destination?.hierarchy?.any { it.route == tab.route } == true ||
                         (tab == Tab.LISTS && destination?.route?.startsWith("list/") == true) ||
                         (tab == Tab.FAMILY && destination?.route == "notifications") ||
@@ -97,7 +119,7 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                             )
                             Text(tab.emoji, fontSize = 22.sp, modifier = Modifier.scale(scale))
                         },
-                        label = { Text(tab.label) },
+                        label = { Text(tab.label, maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -165,7 +187,7 @@ fun HomeScreen(profile: UserProfile, family: Family) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            composable(Tab.CHAT.route) { ChatScreen(profile, family.id) }
+            composable(Tab.CHAT.route) { ChatScreen(profile, family) }
             composable(Tab.FAMILY.route) {
                 FamilyScreen(
                     profile,

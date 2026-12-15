@@ -44,8 +44,9 @@ class VoiceRepliesTest {
 
     @Test fun themes_by_key() {
         assertEquals(KidTheme.DINO, KidTheme.from("dino"))
-        assertEquals(KidTheme.RAINBOW, KidTheme.from(""))
-        assertEquals(KidTheme.RAINBOW, KidTheme.from("not-a-theme"))
+        assertEquals(KidTheme.LAVENDER, KidTheme.from(""))
+        assertEquals(KidTheme.LAVENDER, KidTheme.from("not-a-theme"))
+        assertEquals(KidTheme.RAINBOW, KidTheme.from("rainbow"))
         KidTheme.entries.forEach { assertEquals(5, it.gradients.size) }
     }
 }

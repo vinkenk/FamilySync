@@ -50,10 +50,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.familyhub.app.data.Family
 import com.familyhub.app.data.Member
+import com.familyhub.app.data.Role
 import com.familyhub.app.data.Message
 import com.familyhub.app.data.ServiceLocator
 import com.familyhub.app.data.UserProfile
+import com.familyhub.app.ui.calls.FamilyCallButton
 import com.familyhub.app.ui.components.Avatar
 import com.familyhub.app.ui.components.EmptyState
 import com.familyhub.app.ui.components.ScreenScaffold
@@ -114,7 +117,8 @@ private fun formatSentAt(millis: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(profile: UserProfile, familyId: String) {
+fun ChatScreen(profile: UserProfile, family: Family) {
+    val familyId = family.id
     val vm: ChatViewModel = viewModel { ChatViewModel(familyId) }
     val messages by vm.messages.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
@@ -122,7 +126,12 @@ fun ChatScreen(profile: UserProfile, familyId: String) {
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     val haptics = LocalHapticFeedback.current
 
-    ScreenScaffold(title = "💬 Family chat") { padding ->
+    val isParent = members.firstOrNull { it.uid == profile.uid }?.role == Role.PARENT
+
+    ScreenScaffold(
+        title = "💬 Family chat",
+        actions = { FamilyCallButton(family, isParent) },
+    ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             val current = messages
             Box(Modifier.weight(1f)) {

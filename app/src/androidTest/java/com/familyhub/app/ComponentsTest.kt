@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -75,6 +76,13 @@ class ComponentsTest {
         compose.onNodeWithText("Done").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText("+1 ⭐ Great job!").assertExists()
+    }
+
+    @Test fun the_plus_button_opens_quick_add() {
+        var opened = false
+        compose.setContent { FamilyHubTheme { com.familyhub.app.ui.home.QuickAddButton(onClick = { opened = true }) } }
+        compose.onNodeWithContentDescription("Add something").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(opened) }
     }
 
     @Test fun shared_plan_card_names_the_other_families() {

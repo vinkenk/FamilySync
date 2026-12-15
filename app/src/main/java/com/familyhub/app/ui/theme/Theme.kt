@@ -95,7 +95,7 @@ val FunGradients: List<Brush>
     @Composable @ReadOnlyComposable get() = LocalKidTheme.current.gradients
 
 /** The theme the person on this phone picked. */
-val LocalKidTheme = staticCompositionLocalOf { KidTheme.RAINBOW }
+val LocalKidTheme = staticCompositionLocalOf { KidTheme.DEFAULT }
 
 private fun fredoka(base: TextStyle, weight: FontWeight) = base.copy(fontFamily = Fredoka, fontWeight = weight)
 
@@ -129,7 +129,7 @@ private val FunShapes = Shapes(
 @Composable
 fun FamilyHubTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    kidTheme: KidTheme = KidTheme.RAINBOW,
+    kidTheme: KidTheme = KidTheme.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val dark = darkTheme || kidTheme.alwaysDark

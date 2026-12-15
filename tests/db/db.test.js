@@ -142,6 +142,49 @@ test("a child can't make themselves a parent; a parent can edit their profile", 
   await as("ana", "select update_my_profile('Ana','OTHER','🦊')");
 });
 
+// ------------------------------------------------------------ Video calls
+
+const callLink = async (fid) => (await db.query("select call_link from families where id = $1", [fid])).rows[0].call_link;
+const messenger = async (uid) => (await db.query("select messenger from members where user_id = $1", [uid])).rows[0].messenger;
+
+test("only a parent sets the family call link, and only to a web link", async () => {
+  await as("ana", "select set_call_link('https://m.me/j/AbCdEf123')");
+  assert.equal(await callLink(GARCIA), "https://m.me/j/AbCdEf123");
+  // A child can't change it, and nobody can change it directly.
+  await denied(as("sam", "select set_call_link('https://evil.example/call')"));
+  await denied(as("ana", "update families set call_link = 'https://x.example' where id = $1", [GARCIA]));
+  await denied(as("eve", "select set_call_link('https://m.me/j/xyz')"));
+  // Only https links: no app-launching or script links.
+  await denied(as("ana", "select set_call_link('javascript:alert(1)')"));
+  await denied(as("ana", "select set_call_link('intent://call#Intent;end')"));
+  await denied(as("ana", "select set_call_link('http://m.me/j/xyz')"));
+  await denied(as("ana", "select set_call_link($1)", ["https://m.me/" + "x".repeat(500)]));
+  // A parent can clear it again.
+  await as("ana", "select set_call_link('')");
+  assert.equal(await callLink(GARCIA), "");
+  // Another family's parent only changes their own family's link.
+  await as("bob", "select set_call_link('https://meet.google.com/abc-defg-hij')");
+  assert.equal(await callLink(GARCIA), "");
+  assert.equal(await callLink(SMITH), "https://meet.google.com/abc-defg-hij");
+});
+
+test("everyone sets only their own Messenger username; only their family sees it", async () => {
+  await as("sam", "select set_my_messenger('sam.garcia.7')");
+  assert.equal(await messenger(U.sam), "sam.garcia.7");
+  assert.equal((await rows("ana", "select messenger from members where user_id = $1", [U.sam]))[0].messenger, "sam.garcia.7");
+  assert.equal(await count("bob", "select messenger from members where user_id = $1", [U.sam]), 0);
+  // Not a username: rejected.
+  await denied(as("sam", "select set_my_messenger('https://evil.example')"));
+  await denied(as("sam", "select set_my_messenger('a b')"));
+  await denied(as("sam", "select set_my_messenger($1)", ["x".repeat(51)]));
+  assert.equal(await messenger(U.sam), "sam.garcia.7");
+  // Nobody edits someone else's directly, and you need to be in a family.
+  assert.equal(await count("ana", "update members set messenger = 'ana' where user_id = $1", [U.sam]), 0);
+  await denied(as("eve", "select set_my_messenger('eve')"));
+  await as("sam", "select set_my_messenger('')");
+  assert.equal(await messenger(U.sam), "");
+});
+
 // ------------------------------------------------------------ Stars and rewards
 
 test("ticking a job gives stars to whoever ticked it, un-ticking takes them back", async () => {

@@ -9,7 +9,14 @@ import kotlinx.serialization.Serializable
 data class ProfileRow(val id: String, val name: String = "", val email: String = "", val familyId: String? = null, val theme: String = "")
 
 @Serializable
-data class FamilyRow(val id: String, val name: String, val inviteCode: String, val friendCode: String? = null, val ownerId: String)
+data class FamilyRow(
+    val id: String,
+    val name: String,
+    val inviteCode: String,
+    val friendCode: String? = null,
+    val ownerId: String,
+    val callLink: String = "",
+)
 
 @Serializable
 data class MemberRow(
@@ -20,6 +27,7 @@ data class MemberRow(
     val colorIndex: Int = 0,
     val emoji: String = "",
     val stars: Int = 0,
+    val messenger: String = "",
 )
 
 @Serializable

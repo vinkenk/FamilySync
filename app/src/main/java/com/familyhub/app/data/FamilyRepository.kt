@@ -23,7 +23,14 @@ class FamilyRepository {
 
     fun observeFamily(fid: String): Flow<Family?> = live(Watch("families", "id", fid)) {
         db.from("families").select { filter { eq("id", fid) } }.decodeSingleOrNull<FamilyRow>()?.let {
-            Family(id = it.id, name = it.name, inviteCode = it.inviteCode, ownerId = it.ownerId, friendCode = it.friendCode.orEmpty())
+            Family(
+                id = it.id,
+                name = it.name,
+                inviteCode = it.inviteCode,
+                ownerId = it.ownerId,
+                friendCode = it.friendCode.orEmpty(),
+                callLink = it.callLink,
+            )
         }
     }
 
@@ -32,7 +39,15 @@ class FamilyRepository {
             filter { eq("family_id", fid) }
             order("joined_at", Order.ASCENDING)
         }.decodeList<MemberRow>().map {
-            Member(uid = it.userId, name = it.name, role = Role.from(it.role), colorIndex = it.colorIndex, emoji = it.emoji, stars = it.stars)
+            Member(
+                uid = it.userId,
+                name = it.name,
+                role = Role.from(it.role),
+                colorIndex = it.colorIndex,
+                emoji = it.emoji,
+                stars = it.stars,
+                messenger = it.messenger,
+            )
         }
     }
 
@@ -91,6 +106,16 @@ class FamilyRepository {
     /** Saves the theme a person picked, so it follows them to other phones. */
     suspend fun setTheme(uid: String, theme: String) = friendly {
         db.from("profiles").update(buildJsonObject { put("theme", theme) }) { filter { eq("id", uid) } }
+    }
+
+    /** Parents only: the link the family's 📹 button opens ("" removes it). */
+    suspend fun setCallLink(link: String) = friendly {
+        db.postgrest.rpc("set_call_link", buildJsonObject { put("p_link", link) })
+    }
+
+    /** My own Messenger username, so the family can video call me ("" removes it). */
+    suspend fun setMyMessenger(username: String) = friendly {
+        db.postgrest.rpc("set_my_messenger", buildJsonObject { put("p_username", username) })
     }
 
     suspend fun leaveFamily(fid: String, uid: String) = friendly {
