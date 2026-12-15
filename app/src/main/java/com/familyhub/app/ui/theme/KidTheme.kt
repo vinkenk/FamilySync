@@ -25,17 +25,17 @@ enum class KidTheme(
     val decorations: List<String>,
     val cheers: List<String>,
 ) {
-    RAINBOW(
-        "rainbow", "🌈", "Rainbow", Color(0xFF6A4BF5), Color(0xFFE8681A), Color(0xFF00A383), Color(0xFFFFF9F0), false,
-        listOf(0xFF7C5CFF to 0xFFFF5FA2, 0xFFFF8A3D to 0xFFFFC93C, 0xFF00B894 to 0xFF3DA9FC, 0xFF3DA9FC to 0xFF7C5CFF, 0xFFFF5FA2 to 0xFFFF8A3D),
-        listOf("🏡", "⭐", "🎈", "🦊", "📅", "🍕", "🎉", "🐼"),
-        listOf("Great job!", "Awesome!", "You rock!", "Super star!", "Way to go!", "Nailed it!"),
-    ),
     LAVENDER(
         "lavender", "💜", "Lavender", Color(0xFF7B5CE0), Color(0xFFD9559A), Color(0xFF2F9E84), Color(0xFFF8F4FF), false,
         listOf(0xFF8F6AE8 to 0xFFE07BB8, 0xFF7B5CE0 to 0xFFA88BFF, 0xFFD9659F to 0xFF9B72EC, 0xFF6C83EE to 0xFFA176EC, 0xFF8A63E0 to 0xFFC86BB5),
         listOf("💜", "✨", "🌸", "⭐", "☁️", "🎀", "🐱", "💫"),
         listOf("Dreamy!", "Purr-fect!", "Sparkle on!", "Shine bright!", "Lovely work!"),
+    ),
+    RAINBOW(
+        "rainbow", "🌈", "Rainbow", Color(0xFF6A4BF5), Color(0xFFE8681A), Color(0xFF00A383), Color(0xFFFFF9F0), false,
+        listOf(0xFF7C5CFF to 0xFFFF5FA2, 0xFFFF8A3D to 0xFFFFC93C, 0xFF00B894 to 0xFF3DA9FC, 0xFF3DA9FC to 0xFF7C5CFF, 0xFFFF5FA2 to 0xFFFF8A3D),
+        listOf("🏡", "⭐", "🎈", "🦊", "📅", "🍕", "🎉", "🐼"),
+        listOf("Great job!", "Awesome!", "You rock!", "Super star!", "Way to go!", "Nailed it!"),
     ),
     UNICORN(
         "unicorn", "🦄", "Unicorn", Color(0xFFB4359C), Color(0xFF7C4DFF), Color(0xFF00ACC1), Color(0xFFFFF5FB), false,
@@ -78,7 +78,10 @@ enum class KidTheme(
     val gradients: List<Brush> = gradientColors.map { (a, b) -> Brush.linearGradient(listOf(Color(a), Color(b))) }
 
     companion object {
-        fun from(key: String?): KidTheme = entries.firstOrNull { it.key == key } ?: RAINBOW
+        /** The look for anyone who hasn't picked one yet. */
+        val DEFAULT = LAVENDER
+
+        fun from(key: String?): KidTheme = entries.firstOrNull { it.key == key } ?: DEFAULT
     }
 }
 
@@ -88,7 +91,7 @@ enum class KidTheme(
  * it follows you to other phones.
  */
 object ThemeStore {
-    private val _theme = MutableStateFlow(KidTheme.RAINBOW)
+    private val _theme = MutableStateFlow(KidTheme.DEFAULT)
     val theme: StateFlow<KidTheme> = _theme.asStateFlow()
     private var loaded = false
 
