@@ -28,7 +28,7 @@ bright colours, a rounded friendly font, animal avatars, emoji everywhere, confe
   extra account. Understands English sentences.
 - **Talk back** 🔊: after hearing you, the app says what it understood ("Okay! Math test, on Thursday, March 11")
   and "Okay, I'm logging it!" when saved. Uses the phone's own text-to-speech; turn it off under Family.
-- **My theme** 🎨: everyone picks their own look: 🌈 Rainbow, 🦄 Unicorn, 🦖 Dino, 🐠 Ocean, 🚀 Space, ⚽ Sports or
+- **My theme** 🎨: everyone picks their own look: 🌈 Rainbow, 💜 Lavender, 🦄 Unicorn, 🦖 Dino, 🐠 Ocean, 🚀 Space, ⚽ Sports or
   🍭 Candy. Each changes the colours, banners, floating pictures and the cheers ("Roar-some!", "Blast off!").
   Your theme follows you to other phones.
 - **Friend families** 🤝: parents link with other families using a friend code. For each event you choose

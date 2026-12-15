@@ -83,6 +83,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
+import java.time.temporal.WeekFields
+import androidx.compose.ui.text.font.FontStyle
 
 class TodayViewModel(private val familyId: String) : ViewModel() {
     private val zone = ZoneId.systemDefault()
@@ -163,6 +165,7 @@ fun TodayScreen(
     val me = members.firstOrNull { it.uid == profile.uid }
     val myStars = me?.stars ?: 0
     val myJobs = lists.flatMap { lw -> lw.items.filter { it.assigneeId == profile.uid && !it.done }.map { lw to it } }
+    val myJobsTotal = lists.sumOf { lw -> lw.items.count { it.assigneeId == profile.uid } }
     val (hello, sky) = greeting()
     val voice = rememberVoiceAdd(profile, familyId, familyName)
 
@@ -182,15 +185,19 @@ fun TodayScreen(
             item {
                 GradientBanner(brush = FunGradients[0], emoji = me?.emoji?.ifEmpty { null } ?: sky) {
                     Column {
-                        Text("$hello, ${profile.name.substringBefore(' ')}!", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Text("Hi, ${profile.name.substringBefore(' ')}! 👋", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                         Text(
-                            LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                            "$hello · " + LocalDate.now().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
                             color = Color.White.copy(alpha = 0.9f),
                         )
+                        DailyGoal(done = myJobsTotal - myJobs.size, total = myJobsTotal, modifier = Modifier.padding(top = 12.dp))
                         StarPill(myStars, big = true, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
             }
+
+            // 📅 This week at a glance; dots mark busy days
+            item { WeekStrip(upcoming, onOpenCalendar) }
 
             // 🎤 Say what's coming up instead of typing it
             item { SayItButton(voice) }
@@ -310,6 +317,95 @@ fun TodayScreen(
             },
             dismissButton = if (canAfford) { { TextButton(onClick = { confirmReward = null }) { Text("Not now") } } } else null,
         )
+    }
+}
+
+/** "Daily goal": how many of my jobs are done, on a frosted panel inside the hello banner. */
+@Composable
+private fun DailyGoal(done: Int, total: Int, modifier: Modifier = Modifier) {
+    val progress by animateFloatAsState(if (total == 0) 0f else done.toFloat() / total, label = "goal")
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.2f))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("My jobs", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f))
+        if (total == 0) {
+            Text("Nothing to do. Enjoy your day! 🏖️", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        } else {
+            Text(
+                if (done == total) "All $total done! 🎉" else "$done / $total done",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+            )
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(8.dp).clip(CircleShape).background(Color.White))
+            }
+        }
+        Text(
+            "“${dailyQuote(LocalDate.now())}”",
+            style = MaterialTheme.typography.bodySmall,
+            fontStyle = FontStyle.Italic,
+            color = Color.White.copy(alpha = 0.9f),
+        )
+    }
+}
+
+/** Mon–Sun with today highlighted and a dot under each day that has something on. */
+@Composable
+private fun WeekStrip(events: List<FamilyEvent>, onClick: () -> Unit) {
+    val today = LocalDate.now()
+    val days = remember(today) { weekOf(today, WeekFields.of(Locale.getDefault()).firstDayOfWeek) }
+    val busy = remember(events) { busyDays(events, ZoneId.systemDefault()) }
+    val colors = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp)) {
+            days.forEach { day ->
+                val isToday = day == today
+                val past = day.isBefore(today)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isToday) colors.primary else Color.Transparent)
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val text = when {
+                        isToday -> colors.onPrimary
+                        past -> colors.onSurfaceVariant.copy(alpha = 0.5f)
+                        else -> colors.onSurface
+                    }
+                    Text(
+                        day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = text,
+                    )
+                    Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium, color = text)
+                    Box(
+                        Modifier
+                            .padding(top = 2.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    day !in busy -> Color.Transparent
+                                    isToday -> colors.onPrimary
+                                    else -> colors.secondary
+                                },
+                            ),
+                    )
+                }
+            }
+        }
     }
 }
 

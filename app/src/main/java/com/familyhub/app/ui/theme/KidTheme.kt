@@ -31,6 +31,12 @@ enum class KidTheme(
         listOf("🏡", "⭐", "🎈", "🦊", "📅", "🍕", "🎉", "🐼"),
         listOf("Great job!", "Awesome!", "You rock!", "Super star!", "Way to go!", "Nailed it!"),
     ),
+    LAVENDER(
+        "lavender", "💜", "Lavender", Color(0xFF7B5CE0), Color(0xFFD9559A), Color(0xFF2F9E84), Color(0xFFF8F4FF), false,
+        listOf(0xFF8F6AE8 to 0xFFE07BB8, 0xFF7B5CE0 to 0xFFA88BFF, 0xFFD9659F to 0xFF9B72EC, 0xFF6C83EE to 0xFFA176EC, 0xFF8A63E0 to 0xFFC86BB5),
+        listOf("💜", "✨", "🌸", "⭐", "☁️", "🎀", "🐱", "💫"),
+        listOf("Dreamy!", "Purr-fect!", "Sparkle on!", "Shine bright!", "Lovely work!"),
+    ),
     UNICORN(
         "unicorn", "🦄", "Unicorn", Color(0xFFB4359C), Color(0xFF7C4DFF), Color(0xFF00ACC1), Color(0xFFFFF5FB), false,
         listOf(0xFFEC407A to 0xFFAB47BC, 0xFFAB47BC to 0xFF5C6BC0, 0xFFF06292 to 0xFFBA68C8, 0xFF7E57C2 to 0xFF42A5F5, 0xFF26C6DA to 0xFFAB47BC),

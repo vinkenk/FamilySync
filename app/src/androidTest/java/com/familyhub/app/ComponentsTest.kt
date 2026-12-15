@@ -77,6 +77,20 @@ class ComponentsTest {
         compose.onNodeWithText("+1 ⭐ Great job!").assertExists()
     }
 
+    @Test fun gradient_button_clicks_only_when_enabled() {
+        var clicks = 0
+        var enabled by mutableStateOf(true)
+        compose.setContent {
+            FamilyHubTheme(kidTheme = com.familyhub.app.ui.theme.KidTheme.LAVENDER) {
+                com.familyhub.app.ui.components.GradientButton("Sign in", onClick = { clicks++ }, enabled = enabled)
+            }
+        }
+        compose.onNodeWithText("Sign in").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, clicks); enabled = false }
+        compose.onNodeWithText("Sign in").performClick()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
     @Test fun shared_plan_card_names_the_other_families() {
         var opened = false
         val plan = SharedEvent(
