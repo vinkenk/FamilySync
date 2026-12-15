@@ -1,80 +1,84 @@
 package com.familyhub.app.ui.auth
 
-import com.familyhub.app.data.ConfirmEmailException
-import com.familyhub.app.data.Supa
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Pin
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
-import com.familyhub.app.ui.components.BobbingEmoji
-import com.familyhub.app.ui.components.GradientButton
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.PersonAddAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.runtime.remember
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import com.familyhub.app.ui.components.FloatingEmojiBackground
-import com.familyhub.app.ui.components.WigglyEmoji
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.familyhub.app.R
+import com.familyhub.app.data.ConfirmEmailException
+import com.familyhub.app.data.GoogleSignIn
+import com.familyhub.app.data.GoogleSignInCancelled
 import com.familyhub.app.data.ServiceLocator
+import com.familyhub.app.data.Supa
+import com.familyhub.app.ui.components.BobbingEmoji
 import com.familyhub.app.ui.components.ErrorText
+import com.familyhub.app.ui.components.WigglyEmoji
 import kotlinx.coroutines.launch
 
-/** What the sign-in screen is showing. */
-enum class AuthStep { SIGN_IN, SIGN_UP, CONFIRM_CODE, RESET_PASSWORD }
+/** What the sign-in screen is showing. CHOOSE is the first view: Google, email or a new account. */
+enum class AuthStep { CHOOSE, SIGN_IN, SIGN_UP, CONFIRM_CODE, RESET_PASSWORD }
 
 class AuthViewModel : ViewModel() {
     private val repo = ServiceLocator.authRepository
 
-    var step by mutableStateOf(AuthStep.SIGN_IN)
+    var step by mutableStateOf(AuthStep.CHOOSE)
     val isSignUp get() = step == AuthStep.SIGN_UP
     var name by mutableStateOf("")
     var email by mutableStateOf("")
@@ -87,6 +91,9 @@ class AuthViewModel : ViewModel() {
     var info by mutableStateOf<String?>(null)
         private set
 
+    /** Whether this build can offer "Continue with Google". */
+    val googleAvailable: Boolean get() = GoogleSignIn.isConfigured
+
     fun goTo(next: AuthStep) {
         step = next
         error = null
@@ -96,6 +103,7 @@ class AuthViewModel : ViewModel() {
 
     fun submit() {
         val problem = when (step) {
+            AuthStep.CHOOSE -> return
             AuthStep.SIGN_IN, AuthStep.SIGN_UP -> validate()
             AuthStep.CONFIRM_CODE -> codeProblem()
             AuthStep.RESET_PASSWORD -> codeProblem() ?: passwordProblem()
@@ -105,10 +113,20 @@ class AuthViewModel : ViewModel() {
             return
         }
         when (step) {
+            AuthStep.CHOOSE -> Unit
             AuthStep.SIGN_IN -> action { repo.signIn(email, password) }
             AuthStep.SIGN_UP -> action { repo.signUp(name.trim(), email, password) }
             AuthStep.CONFIRM_CODE -> action { repo.confirmEmail(email, code) }
             AuthStep.RESET_PASSWORD -> action { repo.resetPassword(email, code, password) }
+        }
+    }
+
+    /** Shows Google's account picker, then signs in. [context] must be the Activity. */
+    fun continueWithGoogle(context: Context) = action {
+        try {
+            repo.signInWithGoogle(GoogleSignIn.requestToken(context))
+        } catch (e: GoogleSignInCancelled) {
+            // They closed the picker: just stay on this screen.
         }
     }
 
@@ -162,213 +180,248 @@ class AuthViewModel : ViewModel() {
     }
 }
 
+/** Sign-in: a white sheet on a sky-blue background, with a little family scene below. */
 @Composable
-fun AuthScreen(vm: AuthViewModel = viewModel()) {
-    val colors = MaterialTheme.colorScheme
+fun AuthScreen(vm: AuthViewModel = viewModel()) = WelcomeTheme {
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(colors.primaryContainer, lerp(colors.secondaryContainer, colors.primaryContainer, 0.5f), colors.background),
-                ),
-            ),
+            .background(Welcome.Sky),
     ) {
-        FloatingEmojiBackground()
         Column(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .verticalScroll(rememberScrollState()),
         ) {
-            Hero()
-            Text("FamilySync", style = MaterialTheme.typography.displaySmall, color = colors.primary)
-            Text(
-                "Calendar, lists and chat for your whole family",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(4.dp))
-            Card(
-                shape = RoundedCornerShape(32.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLowest),
-                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp),
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    Modifier.padding(24.dp),
+                    Modifier
+                        .statusBarsPadding()
+                        .padding(horizontal = 24.dp)
+                        .padding(top = 28.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    when (vm.step) {
-                        AuthStep.SIGN_IN -> CardTitle("Welcome back!", "Sign in to continue")
-                        AuthStep.SIGN_UP -> CardTitle("Join your family", "Create your account")
-                        AuthStep.CONFIRM_CODE -> CardTitle("Check your email", "We sent a code to ${vm.email.trim()}")
-                        AuthStep.RESET_PASSWORD -> CardTitle("Choose a new password", "We sent a code to ${vm.email.trim()}")
+                    ShieldLogo()
+                    TwoToneTitle()
+                    if (vm.step == AuthStep.CHOOSE) {
+                        Text(
+                            "Calendar, lists and chat for your whole family",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
+                    Spacer(Modifier.height(8.dp))
+
                     when (vm.step) {
+                        AuthStep.CHOOSE -> ChooseOptions(vm)
                         AuthStep.SIGN_IN, AuthStep.SIGN_UP -> SignInFields(vm)
                         AuthStep.CONFIRM_CODE -> CodeFields(vm, newPassword = false)
                         AuthStep.RESET_PASSWORD -> CodeFields(vm, newPassword = true)
-                    }
-                    if (vm.step == AuthStep.SIGN_IN) {
-                        Box(Modifier.fillMaxWidth()) {
-                            TextButton(onClick = vm::forgotPassword, enabled = !vm.busy, modifier = Modifier.align(Alignment.CenterEnd)) {
-                                Text("Forgot password?")
-                            }
-                        }
                     }
 
                     if (!Supa.isConfigured) {
                         ErrorText("This copy of the app isn't connected to a Supabase project yet. See the setup steps in the README.")
                     }
                     ErrorText(vm.error)
-                    vm.info?.let { Text(it, color = colors.primary, textAlign = TextAlign.Center) }
+                    vm.info?.let { Text(it, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center) }
 
-                    val label = when (vm.step) {
-                        AuthStep.SIGN_IN -> "Sign in"
-                        AuthStep.SIGN_UP -> "Create account"
-                        AuthStep.CONFIRM_CODE -> "Confirm"
-                        AuthStep.RESET_PASSWORD -> "Save new password"
-                    }
-                    GradientButton(label, onClick = vm::submit, enabled = !vm.busy, busy = vm.busy)
-
-                    when (vm.step) {
-                        AuthStep.SIGN_IN -> SwitchLine("New here?", "Create an account") { vm.goTo(AuthStep.SIGN_UP) }
-                        AuthStep.SIGN_UP -> SwitchLine("Already have an account?", "Sign in") { vm.goTo(AuthStep.SIGN_IN) }
-                        AuthStep.CONFIRM_CODE, AuthStep.RESET_PASSWORD -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = vm::resendCode, enabled = !vm.busy) { Text("Send a new code") }
-                                TextButton(onClick = { vm.goTo(AuthStep.SIGN_IN) }) { Text("Back to sign in") }
-                            }
-                        }
-                    }
+                    if (vm.step != AuthStep.CHOOSE) FormButtons(vm)
                 }
             }
+            FamilyScene(Modifier.fillMaxWidth().navigationBarsPadding())
         }
     }
 }
 
-/** The house in a soft bubble, with little icon bubbles floating around it. */
+/** The first view: Google, email, or a new account. */
 @Composable
-private fun Hero() {
-    Box(Modifier.size(width = 240.dp, height = 170.dp)) {
-        Surface(
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.55f),
-            modifier = Modifier.size(140.dp).align(Alignment.Center),
+private fun ChooseOptions(vm: AuthViewModel) {
+    val context = LocalContext.current
+    if (vm.googleAvailable) {
+        OptionRow(
+            text = "Continue with Google",
+            onClick = { vm.continueWithGoogle(context) },
+            enabled = !vm.busy,
+            busy = vm.busy,
         ) {
-            Box(contentAlignment = Alignment.Center) { WigglyEmoji("🏡", fontSize = 72) }
+            Icon(painterResource(R.drawable.ic_google), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
         }
-        IconBubble("💬", Modifier.align(Alignment.TopStart), delay = 0)
-        IconBubble("🔒", Modifier.align(Alignment.TopEnd), delay = 400)
-        IconBubble("⭐", Modifier.align(Alignment.BottomStart), delay = 800)
-        IconBubble("✅", Modifier.align(Alignment.BottomEnd), delay = 1200)
+    }
+    Button(
+        onClick = { vm.goTo(AuthStep.SIGN_IN) },
+        enabled = !vm.busy,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = Welcome.Blue, contentColor = Color.White),
+        modifier = Modifier.fillMaxWidth().height(58.dp),
+    ) {
+        Icon(Icons.Outlined.Email, contentDescription = null)
+        Spacer(Modifier.width(12.dp))
+        Text("Continue with email", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.weight(1f))
+    }
+    OptionRow(
+        text = "New here? Create an account",
+        onClick = { vm.goTo(AuthStep.SIGN_UP) },
+        enabled = !vm.busy,
+    ) {
+        Icon(Icons.Outlined.PersonAddAlt, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** A soft grey pill with an icon on the left, like the Google and "new account" choices. */
 @Composable
-private fun IconBubble(emoji: String, modifier: Modifier, delay: Int) {
-    Surface(shape = CircleShape, color = Color.White, shadowElevation = 4.dp, modifier = modifier.size(52.dp)) {
-        Box(contentAlignment = Alignment.Center) { BobbingEmoji(emoji, fontSize = 24, delayMillis = delay) }
-    }
-}
-
-@Composable
-private fun CardTitle(title: String, subtitle: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    }
-}
-
-/** "New here? Create an account" with the action in bold colour. */
-@Composable
-private fun SwitchLine(question: String, action: String, onClick: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(question, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onClick) { Text(action, style = MaterialTheme.typography.labelLarge, fontSize = 15.sp) }
-    }
-}
-
-/** A soft, pill-shaped text box with an icon in front. */
-@Composable
-private fun PillField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    icon: ImageVector,
-    keyboardOptions: KeyboardOptions,
-    modifier: Modifier = Modifier,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    trailingIcon: (@Composable () -> Unit)? = null,
+private fun OptionRow(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    busy: Boolean = false,
+    icon: @Composable () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = colors.primary) },
-        trailingIcon = trailingIcon,
-        singleLine = true,
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions,
-        shape = RoundedCornerShape(28.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = colors.surfaceContainer,
-            focusedContainerColor = colors.surfaceContainerLow,
-            unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = colors.primary,
-        ),
-        modifier = modifier.fillMaxWidth(),
-    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .clip(CircleShape)
+            .background(Welcome.Field)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else icon()
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium, color = Welcome.Ink)
+    }
+}
+
+/** The main button and the links under the email form. */
+@Composable
+private fun FormButtons(vm: AuthViewModel) {
+    val label = when (vm.step) {
+        AuthStep.CHOOSE, AuthStep.SIGN_IN -> "Sign in"
+        AuthStep.SIGN_UP -> "Create account"
+        AuthStep.CONFIRM_CODE -> "Confirm"
+        AuthStep.RESET_PASSWORD -> "Save new password"
+    }
+    Button(
+        onClick = vm::submit,
+        enabled = !vm.busy,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = Welcome.Blue, contentColor = Color.White),
+        modifier = Modifier.fillMaxWidth().height(58.dp),
+    ) {
+        if (vm.busy) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+        } else {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+    when (vm.step) {
+        AuthStep.CHOOSE -> Unit
+        AuthStep.SIGN_IN -> {
+            TextButton(onClick = { vm.goTo(AuthStep.SIGN_UP) }) { Text("New here? Create an account") }
+            TextButton(onClick = vm::forgotPassword, enabled = !vm.busy) { Text("Forgot password?") }
+            TextButton(onClick = { vm.goTo(AuthStep.CHOOSE) }) { Text("Other ways to sign in") }
+        }
+        AuthStep.SIGN_UP -> {
+            TextButton(onClick = { vm.goTo(AuthStep.SIGN_IN) }) { Text("Already have an account? Sign in") }
+            TextButton(onClick = { vm.goTo(AuthStep.CHOOSE) }) { Text("Other ways to sign in") }
+        }
+        AuthStep.CONFIRM_CODE, AuthStep.RESET_PASSWORD -> {
+            TextButton(onClick = vm::resendCode, enabled = !vm.busy) { Text("Send a new code") }
+            TextButton(onClick = { vm.goTo(AuthStep.SIGN_IN) }) { Text("Back to sign in") }
+        }
+    }
+}
+
+/** A small, decorative family scene on the sky: the family, flowers and clouds. */
+@Composable
+private fun FamilyScene(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .height(240.dp)
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(170.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.35f)),
+        )
+        BobbingEmoji("☁️", fontSize = 34, modifier = Modifier.align(Alignment.TopStart).offset(x = 48.dp, y = 28.dp))
+        BobbingEmoji("☁️", fontSize = 26, delayMillis = 600, modifier = Modifier.align(Alignment.TopEnd).offset(x = (-56).dp, y = 52.dp))
+        BobbingEmoji("🌼", fontSize = 28, delayMillis = 300, modifier = Modifier.align(Alignment.CenterStart).offset(x = 40.dp, y = 30.dp))
+        BobbingEmoji("🌸", fontSize = 26, delayMillis = 900, modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-44).dp, y = 10.dp))
+        WigglyEmoji("👨‍👩‍👧‍👦", fontSize = 92)
+    }
 }
 
 @Composable
 private fun SignInFields(vm: AuthViewModel) {
+    Text(
+        if (vm.isSignUp) "Create your account" else "Welcome back",
+        style = MaterialTheme.typography.titleLarge,
+        color = Welcome.Ink,
+    )
     if (vm.isSignUp) {
-        PillField(
+        OutlinedTextField(
             value = vm.name,
             onValueChange = { vm.name = it },
-            label = "Your name",
-            icon = Icons.Filled.Person,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            label = { Text("Your name") },
+            singleLine = true,
+            shape = FieldShape,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
-    PillField(
+    OutlinedTextField(
         value = vm.email,
         onValueChange = { vm.email = it },
-        label = "Email",
-        icon = Icons.Filled.Email,
+        label = { Text("Email") },
+        singleLine = true,
+        shape = FieldShape,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth(),
     )
     PasswordField(vm, "Password")
 }
+
+private val FieldShape = RoundedCornerShape(18.dp)
 
 /** The code from the email, plus a new password when resetting. */
 @Composable
 private fun CodeFields(vm: AuthViewModel, newPassword: Boolean) {
     Text(
-        "It can take a minute to arrive, so check spam too.",
-        style = MaterialTheme.typography.bodySmall,
+        if (newPassword) "Choose a new password" else "Check your email",
+        style = MaterialTheme.typography.titleLarge,
+        color = Welcome.Ink,
+    )
+    Text(
+        "We sent a code to ${vm.email.trim()}. It can take a minute to arrive, so check spam too.",
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
-    PillField(
+    OutlinedTextField(
         value = vm.code,
         onValueChange = { typed -> vm.code = typed.filter(Char::isDigit).take(10) },
-        label = "Code from the email",
-        icon = Icons.Filled.Pin,
+        label = { Text("Code from the email") },
+        singleLine = true,
+        shape = FieldShape,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.NumberPassword,
             imeAction = if (newPassword) ImeAction.Next else ImeAction.Done,
         ),
-        modifier = Modifier.testTag("code"),
+        modifier = Modifier.fillMaxWidth().testTag("code"),
     )
     if (newPassword) PasswordField(vm, "New password")
 }
@@ -377,11 +430,12 @@ private fun CodeFields(vm: AuthViewModel, newPassword: Boolean) {
 @Composable
 private fun PasswordField(vm: AuthViewModel, label: String) {
     var visible by remember { mutableStateOf(false) }
-    PillField(
+    OutlinedTextField(
         value = vm.password,
         onValueChange = { vm.password = it },
-        label = label,
-        icon = Icons.Filled.Lock,
+        label = { Text(label) },
+        singleLine = true,
+        shape = FieldShape,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             IconButton(onClick = { visible = !visible }) {
@@ -392,5 +446,6 @@ private fun PasswordField(vm: AuthViewModel, label: String) {
             }
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth(),
     )
 }

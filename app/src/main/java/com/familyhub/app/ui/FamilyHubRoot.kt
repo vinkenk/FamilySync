@@ -10,6 +10,11 @@ import com.familyhub.app.ui.theme.KidTheme
 import com.familyhub.app.ui.theme.ThemeStore
 import androidx.compose.ui.platform.LocalContext
 import com.familyhub.app.ui.auth.AuthScreen
+import com.familyhub.app.ui.auth.IntroScreen
+import com.familyhub.app.ui.auth.IntroStore
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.familyhub.app.ui.components.CelebrationHost
 import com.familyhub.app.ui.components.LoadingScreen
 import com.familyhub.app.ui.home.HomeScreen
@@ -30,13 +35,17 @@ fun FamilyHubRoot(sessionViewModel: SessionViewModel = viewModel()) {
         is SessionState.NeedsFamily -> s.profile.theme
         else -> ""
     }
+    // The welcome screen shows once per phone, before the first sign-in.
+    var introSeen by remember { mutableStateOf(IntroStore.seen(context)) }
     LaunchedEffect(pickedTheme) {
         if (pickedTheme.isNotEmpty()) ThemeStore.set(context, KidTheme.from(pickedTheme))
     }
     CelebrationHost {
         when (val s = state) {
             SessionState.Loading -> LoadingScreen()
-            SessionState.SignedOut -> AuthScreen()
+            SessionState.SignedOut ->
+                if (introSeen) AuthScreen()
+                else IntroScreen(onDone = { IntroStore.markSeen(context); introSeen = true })
             is SessionState.NeedsFamily ->
                 if (locked) LockScreen(s.profile.name) else FamilySetupScreen(profile = s.profile)
             is SessionState.Ready ->

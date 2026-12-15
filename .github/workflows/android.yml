@@ -10,11 +10,11 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Look for passwords and keys in the code and its history
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -37,6 +37,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Optional: shows "Continue with Google" (see "Google sign-in" in the README).
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
       # Uploaded as the .apk itself (no zip), so phones can install it straight away.
@@ -47,7 +49,15 @@ jobs:
           path: FamilySync.apk
           archive: false
 
-      - uses: actions/upload-artifact@v4
+      # Pictures of the welcome and sign-in screens, to look at without a phone.
+      - name: Take screenshots
+        run: ./gradlew recordPaparazziDebug --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: app/src/test/snapshots/images/
+
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: unit-test-report
@@ -58,8 +68,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -76,7 +86,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: ./gradlew connectedDebugAndroidTest --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ui-test-report
@@ -99,8 +109,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/familysync
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
       - name: Load schema

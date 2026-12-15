@@ -7,7 +7,9 @@ import io.github.jan.supabase.auth.exception.AuthRestException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +75,18 @@ class AuthRepository {
         auth.signInWith(Email) {
             this.email = email.trim()
             this.password = password
+        }
+    }
+
+    /**
+     * Signs in (or creates the account) with a Google ID token from [GoogleSignIn.requestToken].
+     * The profile's name comes from the Google account (see handle_new_user in schema.sql).
+     */
+    suspend fun signInWithGoogle(token: GoogleToken) = authFriendly("") {
+        auth.signInWith(IDToken) {
+            idToken = token.idToken
+            provider = Google
+            nonce = token.rawNonce
         }
     }
 

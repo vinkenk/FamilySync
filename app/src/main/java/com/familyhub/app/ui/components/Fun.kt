@@ -1,11 +1,5 @@
 package com.familyhub.app.ui.components
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.semantics.Role
-import com.familyhub.app.ui.theme.LocalKidTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -243,36 +237,6 @@ fun GradientBanner(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { content() }
             WigglyEmoji(emoji, fontSize = 52)
-        }
-    }
-}
-
-/** A big pill-shaped button filled with the theme's main gradient, like a "Sign in" button. */
-@Composable
-fun GradientButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    busy: Boolean = false,
-) {
-    val press = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .bouncy(press)
-            .fillMaxWidth()
-            .height(56.dp)
-            .alpha(if (enabled) 1f else 0.6f)
-            .shadow(if (enabled) 8.dp else 0.dp, CircleShape, ambientColor = MaterialTheme.colorScheme.primary, spotColor = MaterialTheme.colorScheme.primary)
-            .clip(CircleShape)
-            .background(LocalKidTheme.current.gradients[0])
-            .clickable(enabled = enabled && !busy, interactionSource = press, indication = null, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-        } else {
-            Text(text, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

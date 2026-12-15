@@ -78,6 +78,26 @@ For the APK that GitHub builds, add them as repository secrets named `SUPABASE_U
 `SUPABASE_ANON_KEY` (**Settings** → **Secrets and variables** → **Actions** → **New repository secret**).
 Without them the app still builds, but the sign-in screen says it isn't connected.
 
+### Optional: Google sign-in
+
+The sign-in screen shows **Continue with Google** once the app has a Google client ID. Without one
+the button is hidden and email sign-in works as before.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services** → **OAuth consent
+   screen**, set up the consent screen (app name "FamilySync", your support email).
+2. **Credentials** → **Create credentials** → **OAuth client ID** → **Web application**. Name it
+   "FamilySync (Supabase)". Copy its **Client ID** and **Client secret**.
+3. Create a second OAuth client ID of type **Android**: package name `com.familyhub.app`, and the
+   SHA-1 of the key that signs your APK (`./gradlew signingReport` shows it). Add one Android client
+   per signing key you use, for example your debug key and your release key.
+4. In Supabase → **Authentication** → **Sign In / Providers** → **Google**: turn it on and paste the
+   Web client's **Client ID** and **Client secret**.
+5. Give the app the **Web** client ID (not the Android one): `google.webClientId=...apps.googleusercontent.com`
+   in `local.properties`, or a repository secret named `GOOGLE_WEB_CLIENT_ID` for GitHub builds.
+
+A Google account's name becomes the member's name, and the email is already confirmed by Google,
+so no code is needed.
+
 ### 3. Build and run
 
 Open the project folder in **Android Studio** (Ladybug or newer), let Gradle sync, then run the `app`
@@ -167,7 +187,6 @@ cd tests/db && npm ci && DATABASE_URL=postgres://postgres@localhost:5432/familys
 - Pinned notes in chat, and photo sharing (Supabase Storage)
 - Due dates and repeating chores
 - Recurring events and reminders
-- Google sign-in
 
 ## Credits
 
