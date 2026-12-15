@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - uses: gradle/actions/setup-gradle@v4
 
       # Add SUPABASE_URL and SUPABASE_ANON_KEY as repository secrets so the
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Enable KVM for the emulator
         run: |
